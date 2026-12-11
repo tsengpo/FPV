@@ -63,8 +63,9 @@
       .osd-red { color: #f87171; }
       @keyframes blinkFast { 0%,49% {opacity:1} 50%,100% {opacity:.15} }
       .blink { animation: blinkFast .45s infinite; }
-      /* Centre of the frame is kept completely clear while flying:
-         no horizon bar, no reticle — only transient warnings low in frame. */
+      /* Centre of the frame stays clear while flying except the
+         artificial-horizon line (drawn on the rig canvas, moves with
+         pitch/roll like a Betaflight OSD) and transient warnings. */
       #osdCenter { position: relative; flex: 1; }
       #osdWarn { position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); white-space: nowrap; font-weight: bold; color: #f87171; font-size: 14px; text-shadow: 0 0 10px rgba(239,68,68,.8), 2px 2px 0 #000; }
 
@@ -139,6 +140,33 @@
         font-size: 12px; font-weight: bold; letter-spacing: .04em; white-space: nowrap;
       }
       .cam-chip:active { transform: translateX(-50%) scale(.95); }
+      /* Bomber drop button: the ONLY action button back on screen, and
+         only in the bomber mission (dropping used to be Space-key only,
+         so on a phone there was no way to drop at all). It sits in the
+         gap between the sticks, raised so either thumb can reach it
+         without leaving its stick for long, fully opaque like the
+         sticks so the feed never bleeds through it. */
+      .drop-btn {
+        position: absolute; left: 50%; transform: translateX(-50%);
+        bottom: calc(max(10px, env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)) + 82px);
+        z-index: 40; pointer-events: auto; cursor: pointer; touch-action: none;
+        width: 74px; height: 74px; min-height: 74px; padding: 0; border-radius: 50%;
+        display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+        font-family: inherit; color: #fff7ed;
+        background: radial-gradient(circle at 50% 38%, #b91c1c, #7f1d1d 72%);
+        border: 2.5px solid rgba(254,215,170,.9);
+        box-shadow: 0 8px 22px rgba(0,0,0,.75), inset 0 2px 3px rgba(255,255,255,.25), inset 0 -6px 12px rgba(0,0,0,.55);
+      }
+      .drop-btn .drop-label { font-size: 19px; font-weight: 900; letter-spacing: .14em; text-indent: .14em; line-height: 1.1; font-family: 'Noto Sans TC', sans-serif; pointer-events: none; }
+      .drop-btn .drop-count { font-size: 10.5px; font-weight: bold; color: #fed7aa; letter-spacing: .06em; pointer-events: none; }
+      .drop-btn:active { transform: translateX(-50%) scale(.93); }
+      .drop-btn.not-ready { background: radial-gradient(circle at 50% 38%, #3f4448, #1c1f22 72%); border-color: rgba(180,190,180,.55); color: #c9cec9; }
+      .drop-btn.not-ready .drop-count { color: #9aa39a; }
+      .drop-btn.dropped { border-color: #fde68a; box-shadow: 0 0 0 5px rgba(253,230,138,.35), 0 8px 22px rgba(0,0,0,.75); }
+      @media (orientation: landscape) and (max-height: 520px) {
+        .drop-btn { width: 64px; height: 64px; min-height: 64px; bottom: calc(max(8px, env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)) + 58px); }
+        .drop-btn .drop-label { font-size: 16px; }
+      }
       /* Mode + timer: a tiny readout floating in the gap between the
          sticks at the very bottom. It is absolutely positioned, so it
          never pushes the sticks up off the bottom edge. On narrow
@@ -297,6 +325,7 @@
     <div id="osdLayer" class="hidden">
       <button id="btnMenuHud" type="button" class="hamburger-btn" aria-label="選單"><span></span><span></span><span></span></button>
       <button id="btnCamView" type="button" class="cam-chip hidden">視角：垂直投彈鏡</button>
+      <button id="btnDrop" type="button" class="drop-btn hidden" aria-label="投彈"><span class="drop-label">投彈</span><span class="drop-count" id="dropCount">彈藥 4 / 4</span></button>
       <div class="osd-top osd-text">
         <div class="col">
           <div><span id="osdBatt" class="osd-big">25.2V</span> <span id="osdAmps">00.0A</span> <span id="osdMah" class="osd-dim">0000mAh</span></div>
@@ -1811,6 +1840,7 @@
           $('btnColorMode').style.display = 'none';
         }
         $('btnCamView').classList.toggle('hidden', K);
+        $('btnDrop').classList.toggle('hidden', K);
         updateScoreBadges();
       }
       function applyVisualMode() {
@@ -1931,6 +1961,49 @@
         if (state.inField && e.cancelable) e.preventDefault();
       }, { passive: false });
       $('btnCamView').addEventListener('click', function () { toggleCamera(); });
+      /* Drop button (bomber only): pointerdown so the bomb leaves the
+         instant the thumb lands, click as fallback, timestamp guard so
+         the pair never drops two. Not-ready taps explain themselves on
+         the button itself — the feed line is hidden in portrait. */
+      var dropMsgUntil = 0, dropLastAt = 0, dropBtnKey = '';
+      function updateDropBtn() {
+        if (state.mission !== 'BOMBER') return;
+        var ready = state.inField && !state.onPad && !state.detonated && !state.bdaCam && state.bombs > 0;
+        var key = ready + '|' + state.bombs + '|' + (performance.now() < dropMsgUntil);
+        if (key === dropBtnKey) return;
+        dropBtnKey = key;
+        $('btnDrop').classList.toggle('not-ready', !ready);
+        if (performance.now() >= dropMsgUntil) {
+          $('dropCount').textContent = state.bombs > 0 ? '彈藥 ' + state.bombs + ' / ' + state.maxBombs : '彈藥耗盡';
+        }
+      }
+      function onDropTap(e) {
+        if (e) { e.preventDefault(); e.stopPropagation(); }
+        var now = performance.now();
+        if (now - dropLastAt < 350) return;
+        dropLastAt = now;
+        initAudio(); if (AC && AC.state === 'suspended') AC.resume();
+        var msg = null;
+        if (!state.inField || state.detonated) return;
+        else if (state.onPad) msg = '先起飛再投';
+        else if (state.bdaCam) msg = '評估中…';
+        else if (state.bombs <= 0) msg = '彈藥耗盡';
+        if (msg) {
+          $('dropCount').textContent = msg;
+          dropMsgUntil = now + 1300; dropBtnKey = '';
+          updateDropBtn();
+          return;
+        }
+        dropBomb();
+        var b = $('btnDrop');
+        b.classList.add('dropped');
+        setTimeout(function () { b.classList.remove('dropped'); }, 220);
+        if (navigator.vibrate) { try { navigator.vibrate(35); } catch (err) {} }
+        dropBtnKey = ''; updateDropBtn();
+        b.blur();
+      }
+      $('btnDrop').addEventListener('pointerdown', onDropTap);
+      $('btnDrop').addEventListener('click', onDropTap);
       $('btnMenuHud').addEventListener('click', function () { openMenu(); });
       $('btnBannerRespawn').addEventListener('click', function () {
         if (state.victory) { spawnTargets(); }
@@ -2003,6 +2076,7 @@
         else if (totalV < 20.5 && !state.onPad && !state.detonated) { warn.textContent = '** LOW BATTERY // 電壓過低 **'; warn.classList.remove('hidden'); warn.classList.add('blink'); }
         else warn.classList.add('hidden');
         drawRadar(deg);
+        updateDropBtn();
       }
       function drawRadar(headingDeg) {
         var g = radar.getContext('2d');
@@ -2040,11 +2114,59 @@
         if (v.z > 1) return null;
         return { x: (v.x * 0.5 + 0.5) * rigCanvas.width, y: (-v.y * 0.5 + 0.5) * rigCanvas.height, behind: v.z > 1 };
       }
+      /* Artificial horizon （水平線）, Betaflight-OSD style: driven by the
+         airframe's gyro attitude, NOT the camera — level hover puts the
+         line dead centre whatever the camera tilt, nose-down pitch
+         raises it, roll tilts it against the roll. Forward view only;
+         the bomber's down-looking CCIP view has no horizon to show. */
+      function drawHorizon(W, H, cx, cy) {
+        if (state.detonated || state.bdaCam) return;
+        if (state.mission === 'BOMBER' && state.bomberDown) return;
+        var fwd = droneForward();
+        var right = new THREE.Vector3(1, 0, 0).applyQuaternion(drone.quat);
+        var noseDown = -Math.asin(THREE.MathUtils.clamp(fwd.y, -1, 1));
+        var rollRight = -Math.asin(THREE.MathUtils.clamp(right.y, -1, 1));
+        var pxPerTan = (H / 2) / Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+        var dy = THREE.MathUtils.clamp(-Math.tan(noseDown) * pxPerTan, -H * 0.34, H * 0.34);
+        var L = Math.min(W * 0.24, 200), gap = 15, tick = 10;
+        var col = state.mission === 'BOMBER' ? 'rgba(165,243,252,.95)' : 'rgba(255,255,255,.95)';
+        rigCtx.save();
+        rigCtx.translate(cx, cy + dy);
+        rigCtx.rotate(-rollRight);
+        // dark under-stroke first so the line stays readable over sky,
+        // snow and bright ground alike
+        [[ 'rgba(0,0,0,.65)', 4.5 ], [ col, 2 ]].forEach(function (pass) {
+          rigCtx.strokeStyle = pass[0]; rigCtx.lineWidth = pass[1]; rigCtx.lineCap = 'round';
+          rigCtx.beginPath();
+          rigCtx.moveTo(-L, 0); rigCtx.lineTo(-gap, 0);
+          rigCtx.moveTo(gap, 0); rigCtx.lineTo(L, 0);
+          rigCtx.moveTo(-L, 0); rigCtx.lineTo(-L, tick);
+          rigCtx.moveTo(L, 0); rigCtx.lineTo(L, tick);
+          rigCtx.stroke();
+        });
+        rigCtx.restore();
+        // Fixed aircraft reference at screen centre: when the horizon
+        // line runs through it, the airframe is level.
+        rigCtx.strokeStyle = 'rgba(0,0,0,.65)'; rigCtx.lineWidth = 4.5; rigCtx.lineCap = 'round';
+        rigCtx.beginPath();
+        rigCtx.moveTo(cx - 26, cy); rigCtx.lineTo(cx - 9, cy);
+        rigCtx.moveTo(cx + 9, cy); rigCtx.lineTo(cx + 26, cy);
+        rigCtx.stroke();
+        rigCtx.strokeStyle = '#fbbf24'; rigCtx.lineWidth = 2;
+        rigCtx.beginPath();
+        rigCtx.moveTo(cx - 26, cy); rigCtx.lineTo(cx - 9, cy);
+        rigCtx.moveTo(cx + 9, cy); rigCtx.lineTo(cx + 26, cy);
+        rigCtx.stroke();
+        rigCtx.beginPath(); rigCtx.arc(cx, cy, 3.2, 0, 6.3);
+        rigCtx.fillStyle = '#f87171'; rigCtx.fill();
+        rigCtx.strokeStyle = 'rgba(0,0,0,.7)'; rigCtx.lineWidth = 1.2; rigCtx.stroke();
+      }
       function drawRig() {
         var W = rigCanvas.width, H = rigCanvas.height;
         rigCtx.clearRect(0, 0, W, H);
         if (!state.inField || state.orbitCam) return;
         var cx = W / 2, cy = H / 2;
+        drawHorizon(W, H, cx, cy);
         // target markers — kept tiny and quiet like a real feed: a small
         // diamond outline, distance only when closing in, no name labels
         // floating over the picture. KeyC toggles them off entirely.
