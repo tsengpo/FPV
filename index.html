@@ -3221,6 +3221,10 @@
         scorchMarks.length = 0;
         shockwaves.forEach(function (w) { scene.remove(w.mesh); });
         shockwaves.length = 0;
+        tracers.forEach(function (tr) {
+          scene.remove(tr.mesh); tr.mesh.material.dispose();
+        });
+        tracers.length = 0;
         flashes.forEach(function (f) { f.sp.visible = false; });
         [smokeSys, flameSys, sparkSys].forEach(function (sys) {
           sys.maxLife.fill(0); sys.alpha.fill(0); sys.size.fill(0);
@@ -3306,6 +3310,27 @@
             var pp = pendingParts.splice(i, 1)[0];
             pp.fn();
           }
+        }
+        /* Enemy tracers in flight. (These used to be spawned and
+           never updated, so every round froze at the muzzle and
+           hung in the air forever.) Fly them along their velocity
+           with a slight gravity drop, fade at the end of the run,
+           and remove them on expiry or ground impact. */
+        for (i = tracers.length - 1; i >= 0; i--) {
+          var tr = tracers[i];
+          tr.life += dt;
+          tr.vel.y -= 5.5 * dt;
+          tr.mesh.position.addScaledVector(tr.vel, dt);
+          var tp = tr.mesh.position;
+          if (tr.life >= tr.max || tp.y <= terrainH(tp.x, tp.z) + 0.15) {
+            scene.remove(tr.mesh);
+            tr.mesh.material.dispose();
+            tracers.splice(i, 1);
+            continue;
+          }
+          tr.mesh.lookAt(tp.x + tr.vel.x, tp.y + tr.vel.y, tp.z + tr.vel.z);
+          var remain = tr.max - tr.life;
+          tr.mesh.material.opacity = remain < 0.12 ? 0.95 * (remain / 0.12) : 0.95;
         }
         /* Hull jump / roll-over animation */
         for (i = wreckAnims.length - 1; i >= 0; i--) {
@@ -5442,6 +5467,7 @@
         respawnDrone: respawnDrone, fires: fires, setMap: setMap,
         buildWorld: buildWorld, terrainH: terrainH, spawnTargets: spawnTargets,
         flyingParts: flyingParts, pendingParts: pendingParts,
+        tracers: tracers, fireTracer: fireTracer,
         wreckParts: wreckParts, scene: scene, gp: gp, pollGamepad: pollGamepad };
       animate();
       }, 10);
