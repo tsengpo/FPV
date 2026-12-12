@@ -327,6 +327,28 @@
       }
       .seg-btn.on { background: rgba(6,44,30,.9); border-color: #34d399; color: #a7f3d0; }
       .panel button:focus-visible { outline: 2px solid #fcd34d; outline-offset: 2px; }
+      /* Tactical chain strip: the priority order in one quiet line,
+         P1 threats first, then fire-support / command, then vehicles. */
+      .tactic-strip {
+        margin-top: 10px; padding: 9px 12px; border-radius: 11px;
+        background: rgba(20,26,20,.88); border: 1px solid #2c352c;
+        font-size: 11.5px; line-height: 1.75; color: #b9c2b9; font-family: 'Noto Sans TC', sans-serif;
+      }
+      .tactic-strip .p1 { color: #fca5a5; font-weight: 900; }
+      .tactic-strip .p2 { color: #fcd34d; font-weight: 900; }
+      .tactic-strip .p3 { color: #a7f3d0; font-weight: 900; }
+      .tactic-strip .arrow { color: #6b7a6b; font-weight: bold; }
+      /* Sensitivity / deadzone sliders (touch + gamepad shaping) */
+      .sens-row { display: flex; align-items: center; gap: 9px; margin-top: 10px; }
+      .sens-row .sens-lab { width: 62px; flex-shrink: 0; font-size: 12px; font-weight: bold; color: #e7f5e7; font-family: 'Noto Sans TC', sans-serif; }
+      .sens-row .sens-val { width: 48px; flex-shrink: 0; text-align: right; font-size: 12px; color: #fcd34d; font-weight: bold; }
+      .sens-row input[type="range"] {
+        flex: 1; min-width: 0; height: 34px; margin: 0; cursor: pointer;
+        accent-color: #34d399; touch-action: pan-x; pointer-events: auto;
+      }
+      /* Enemy-alert readout: one small amber line at the HUD edge,
+         never a centre-screen banner. */
+      #osdAlert { font-size: 11px; font-weight: bold; color: #fbbf24; min-height: 14px; }
       /* Gamepad / RC transmitter panel: full-width row under the other
          settings, live channel bars so the pilot can verify every axis
          (and the calibration wizard) before launching. */
@@ -435,7 +457,7 @@
         .mission-btn { padding: 11px 12px; }
         .cfg-grid { grid-template-columns: 1fr 1fr; gap: 8px; }
         .cfg { padding: 10px; }
-        .cfg:nth-child(3), .cfg:nth-child(4), .cfg:nth-child(5) { grid-column: 1 / -1; }
+        .cfg:nth-child(3), .cfg:nth-child(4), .cfg:nth-child(5), .cfg:nth-child(6) { grid-column: 1 / -1; }
         .cfg-btn, .seg-btn { min-height: 48px; }
         .sect-label { margin: 12px 0 6px; }
       }
@@ -478,6 +500,7 @@
           <div><span id="osdBatt" class="osd-big">25.2V</span> <span id="osdAmps">00.0A</span> <span id="osdMah" class="osd-dim">0000mAh</span></div>
           <div class="osd-dim"><span id="osdVtx">5.8G R4 5769</span> · <span id="osdRssi">RSSI 99</span> · <span id="osdLq">LQ 100</span> · <span id="osdDmg">機體 100%</span></div>
           <div id="osdTgt" class="osd-green" style="font-size:12px">TGT: 發射台待命</div>
+          <div id="osdAlert"></div>
         </div>
         <div class="col" style="text-align:center">
           <div id="osdCompass" style="color:#fff">--- [ N 000° ] ---</div>
@@ -583,6 +606,14 @@
           </button>
         </div>
 
+        <div class="tactic-strip">
+          戰術連鎖：<span class="p1">P1 防空砲／碉堡</span> <span class="arrow">→</span>
+          <span class="p2">P2 砲陣地／指揮建築</span> <span class="arrow">→</span>
+          <span class="p3">P3 載具／步兵／船艦</span>，依序擊毀有連鎖加分。
+          高空進入防空警戒圈，圖傳雜訊會加劇、敵火更準；貼地低空飛行可降低警戒。
+          目標旁的油桶被爆炸波及會依序連鎖引爆，善用它擴大戰果。
+        </div>
+
         <div class="cfg-grid">
           <div class="cfg">
             <div class="cfg-title"><span>1. 飛行搖桿模式</span><span class="cfg-sub" id="stickModeSub">左桿 油門+Yaw · 右桿 Pitch+Roll</span></div>
@@ -613,8 +644,25 @@
               <button id="btnSound" type="button" class="seg-btn on">音效：開啟</button>
             </div>
           </div>
+          <div class="cfg">
+            <div class="cfg-title"><span>6. 操作手感自訂</span><span class="cfg-sub">觸控＋手柄都適用</span></div>
+            <div class="sens-row">
+              <span class="sens-lab">搖桿靈敏度</span>
+              <input id="rngSens" type="range" min="60" max="160" step="5" value="100" aria-label="搖桿靈敏度" />
+              <span class="sens-val" id="sensVal">100%</span>
+            </div>
+            <div class="sens-row">
+              <span class="sens-lab">搖桿死區</span>
+              <input id="rngDead" type="range" min="0" max="30" step="1" value="0" aria-label="搖桿死區" />
+              <span class="sens-val" id="deadVal">0%</span>
+            </div>
+            <div class="seg-row">
+              <button id="btnSensReset" type="button" class="seg-btn">回復預設手感（100%／0%）</button>
+            </div>
+            <p>靈敏度作用在 Yaw／Pitch／Roll（油門不變）；死區是額外 shaping，預設 0% 維持原本手感，手柄本身另有下方死區按鈕。設定會記住，下次開啟自動套用。</p>
+          </div>
           <div class="cfg cfg-wide">
-            <div class="cfg-title"><span>6. 手柄／遙控器搖桿（電腦）</span><span class="cfg-sub" id="padSub">未偵測到裝置</span></div>
+            <div class="cfg-title"><span>7. 手柄／遙控器搖桿（電腦）</span><span class="cfg-sub" id="padSub">未偵測到裝置</span></div>
             <div id="padStatus" class="off">尚未偵測到：① 先點一下本頁讓視窗取得焦點 ② 按手柄 A／✕ 鍵喚醒（只推搖桿，有些藍牙手柄不會醒）③ 確認藍牙是連到這台電腦、模式是 PC／XInput（iOS／鍵盤模式瀏覽器抓不到）④ 還不行就插 USB 線試，或換 Chrome／Edge 直接開啟本頁。遙控器請切 USB 搖桿模式接電腦。</div>
             <div id="padDiag">偵測診斷：等待掃描…</div>
             <div id="padRaw">原始輸入：等待掃描…</div>
@@ -727,8 +775,31 @@
         homeApproachMsg: false,
         underFire: 0, shake: 0, hitFlash: 0,
         lastKillName: '', menuAngle: 0,
-        victory: false
+        victory: false,
+        /* Tactical chain + enemy alert + control shaping.
+           score/chain reward killing in priority order; alert 0..1
+           builds while high inside an AA/bunker ring (noise + enemy
+           accuracy up) and bleeds off low; sens/dead shape every
+           stick source (touch, keyboard, gamepad, RC) in stepControls,
+           defaults = the original feel. */
+        score: 0, chain: 0, lastGain: 0,
+        alert: 0, alertLabel: '',
+        sens: 1, dead: 0
       };
+      /* Remembered control feel (sensitivity / deadzone only). */
+      try {
+        var savedPrefs = JSON.parse(window.localStorage.getItem('fpv-tactical-prefs-v1') || 'null');
+        if (savedPrefs) {
+          if (isFinite(savedPrefs.sens)) state.sens = Math.min(1.6, Math.max(0.6, savedPrefs.sens));
+          if (isFinite(savedPrefs.dead)) state.dead = Math.min(0.3, Math.max(0, savedPrefs.dead));
+        }
+      } catch (err) { /* private mode / blocked storage: session-only feel */ }
+      function savePrefs() {
+        try {
+          window.localStorage.setItem('fpv-tactical-prefs-v1',
+            JSON.stringify({ sens: state.sens, dead: state.dead }));
+        } catch (err) { /* storage unavailable: keep for this session */ }
+      }
 
       /* Gamepad / RC-transmitter input (Gamepad API). Declared up here
          because respawnDrone()/triggerDetonation() reset or rumble it;
@@ -1850,6 +1921,33 @@
 
       /* ---------------- Targets ---------------- */
       var targets = [];
+      /* Tactical priority chain (Jarvis): P1 = the guns that can kill
+         you (AA + bunkers), P2 = fire support / command (artillery +
+         command buildings), P3 = everything else. Killing in order
+         builds the chain bonus; the HUD/radar/markers all key off
+         this one tier number. */
+      function prioOf(type) {
+        return (type === 'AA' || type === 'BUNKER') ? 1
+             : (type === 'ARTY' || type === 'HOUSE') ? 2 : 3;
+      }
+      function currentTier() {
+        var best = 0;
+        for (var i = 0; i < targets.length; i++) {
+          if (!targets[i].destroyed && (!best || targets[i].prio < best)) best = targets[i].prio;
+        }
+        return best; // 0 = field clear
+      }
+      function priorityTarget() {
+        var tier = currentTier();
+        if (!tier) return null;
+        var best = null, bd = 1e9;
+        targets.forEach(function (t) {
+          if (t.destroyed || t.prio !== tier) return;
+          var d = drone.pos.distanceTo(t.pos);
+          if (d < bd) { bd = d; best = t; }
+        });
+        return best ? { t: best, d: bd, tier: tier } : null;
+      }
       function registerTarget(group, x, z, type, label, radius, patrolSpeed, heading) {
         var y = terrainH(x, z);
         group.position.set(x, y, z);
@@ -1857,7 +1955,8 @@
         scene.add(group);
         var t = { mesh: group, pos: new THREE.Vector3(x, y + 1, z), type: type, label: label,
                   radius: radius, destroyed: false, heading: heading || 0, speed: patrolSpeed || 0,
-                  baseY: y, phase: Math.random() * 6.3, fireCd: 3 + Math.random() * 6 };
+                  baseY: y, phase: Math.random() * 6.3, fireCd: 3 + Math.random() * 6,
+                  prio: prioOf(type) };
         targets.push(t); return t;
       }
       function buildTank(label) {
@@ -2610,6 +2709,8 @@
         targets.forEach(function (t) { scene.remove(t.mesh); });
         targets.length = 0; usedSpots = [];
         state.kills = 0; state.victory = false;
+        state.score = 0; state.chain = 0; state.lastGain = 0;
+        state.alert = 0; state.alertLabel = '';
         var map = state.map;
         var tankNames = ['T-72 主戰坦克', 'T-80 主戰坦克', 'T-64 主戰坦克', 'T-72B3 坦克', 'T-90 坦克'];
         var apcNames = ['BTR-82A 裝甲車', 'BMP-2 步兵戰車', 'BTR-80 裝甲車', 'MT-LB 裝甲車'];
@@ -2683,6 +2784,10 @@
             usedSpots.push([sd.x, sd.z]);
           });
         }
+        /* Fuel barrels beside the fixed positions (not targets: the
+           per-map totals stay 24 / 23 / 26). Blast waves ignite them
+           in distance order, so a hit can chain into the next gun. */
+        spawnBarrels();
         state.totalTargets = targets.length;
       }
 
@@ -2888,6 +2993,22 @@
       /* ---- pressure ring ---- */
       var shockwaves = [];
       var ringGeo = new THREE.RingGeometry(0.86, 1.0, 40);
+      /* ---- airborne pressure shell: the blast front itself, a faint
+         expanding sphere so the wave reads in the air, not only as a
+         dust ring on the ground. Pooled, capped, cheap. ---- */
+      var shockShells = [];
+      var shellGeo = new THREE.SphereGeometry(1, 20, 14);
+      function spawnShockShell(pos, big) {
+        if (shockShells.length >= 3) return;
+        var m = new THREE.Mesh(shellGeo, new THREE.MeshBasicMaterial({
+          color: 0xfff1d6, transparent: true, opacity: 0.26,
+          blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+        m.position.copy(pos);
+        m.scale.setScalar(1.6);
+        m.renderOrder = 21;
+        scene.add(m);
+        shockShells.push({ mesh: m, life: 0, max: big ? 0.46 : 0.34, big: !!big });
+      }
       /* ---- solid debris chunks ---- */
       var debris = [], wreckParts = [], flyingParts = [], rockers = [];
       var chunkGeo = new THREE.BoxGeometry(1, 1, 1);
@@ -2910,6 +3031,116 @@
           sx: sx, sy: sy, sz: sz,
           spinX: (Math.random() - 0.5) * 11, spinZ: (Math.random() - 0.5) * 11, settled: false });
         if (stay) wreckParts.push(m);
+      }
+      /* ---- fuel barrels + blast-wave causality (Jocasta) ----
+         Barrels sit beside fixed positions. A blast does not ignite
+         everything at once: the wavefront reaches each barrel after
+         distance / wave-speed, so clusters cook off in sequence and
+         can chain into a neighbouring gun. The same wave rocks
+         nearby fixed weapons and strips a crate/drum off the nearest
+         survivors a beat later — cause, then effect, in order. */
+      var barrels = [], pendingBarrels = [];
+      var barrelTex = canvasTex(128, 128, function (g) {
+        g.fillStyle = '#5a6148'; g.fillRect(0, 0, 128, 128);
+        g.fillStyle = 'rgba(0,0,0,.28)';
+        [18, 58, 98].forEach(function (y) { g.fillRect(0, y, 128, 7); });
+        g.fillStyle = 'rgba(255,255,255,.13)';
+        [25, 65, 105].forEach(function (y) { g.fillRect(0, y, 128, 3); });
+        g.fillStyle = '#8c3b26'; g.fillRect(0, 38, 128, 13);
+        g.fillStyle = 'rgba(240,230,210,.85)';
+        g.font = 'bold 11px monospace'; g.fillText('FUEL', 8, 48);
+        for (var i = 0; i < 260; i++) {
+          g.fillStyle = 'rgba(30,26,18,' + (0.08 + Math.random() * 0.22) + ')';
+          g.fillRect(Math.random() * 128, Math.random() * 128, 2.5, 2.5);
+        }
+      });
+      var barrelGeo = new THREE.CylinderGeometry(0.42, 0.42, 1.05, 12);
+      var barrelMats = [
+        new THREE.MeshStandardMaterial({ map: barrelTex, roughness: 0.62, metalness: 0.35 }),
+        new THREE.MeshStandardMaterial({ color: 0x6e4a30, roughness: 0.7, metalness: 0.3 }),
+        new THREE.MeshStandardMaterial({ color: 0x4c5548, roughness: 0.66, metalness: 0.32 })
+      ];
+      var barrelTopMat = new THREE.MeshStandardMaterial({ color: 0x3c4038, roughness: 0.6, metalness: 0.4 });
+      function spawnBarrels() {
+        targets.forEach(function (t) {
+          if (t.type !== 'ARTY' && t.type !== 'AA' && t.type !== 'BUNKER' &&
+              t.type !== 'HELI' && t.type !== 'HOUSE') return;
+          var n = 2 + (Math.random() < 0.55 ? 1 : 0);
+          var baseA = Math.random() * 6.283;
+          var dist0 = t.radius * 0.72 + 2.6 + Math.random() * 1.8;
+          for (var i = 0; i < n; i++) {
+            var a = baseA + i * 0.16 + (Math.random() - 0.5) * 0.14;
+            var d = dist0 + (i % 2) * 0.95;
+            var x = t.pos.x + Math.cos(a) * d, z = t.pos.z + Math.sin(a) * d;
+            if (state.map === 'COAST' && x < -84) continue;   // keep them out of the sea
+            if (Math.abs(z - RIVER_Z) < 9) continue;
+            var y = terrainH(x, z);
+            var mesh = new THREE.Mesh(barrelGeo,
+              [barrelMats[(Math.random() * barrelMats.length) | 0], barrelTopMat, barrelTopMat]);
+            mesh.position.set(x, y + 0.53, z);
+            mesh.rotation.y = Math.random() * 6.283;
+            mesh.castShadow = true; mesh.receiveShadow = true;
+            scene.add(mesh);
+            barrels.push({ mesh: mesh, pos: new THREE.Vector3(x, y + 0.55, z),
+                           state: 'live', near: t });
+          }
+        });
+      }
+      function explodeBarrel(b) {
+        if (b.state === 'gone') return;
+        b.state = 'gone';
+        var p = b.pos.clone();
+        /* The barrel itself is thrown clear, charred, and stays as
+           wreckage; its fuel fire keeps burning where it stood. */
+        b.mesh.material = [chunkMats.char, chunkMats.char, chunkMats.char];
+        var a = Math.random() * 6.283;
+        tossPart(b.mesh, Math.cos(a) * (3 + Math.random() * 4), 8.5 + Math.random() * 4.5,
+          Math.sin(a) * (3 + Math.random() * 4), 0.42,
+          { x: Math.PI / 2, y: Math.random() * 6.283, z: 0 }, 0.7, { trail: 'fire', spin: 1.5 });
+        spawnExplosion(p, false, 'BARREL');
+        igniteFire(p.x, p.y - 0.2, p.z, 1.05, 0.85, 16, true);
+        if (Math.random() < 0.5) {
+          pendingBooms.push({ t: 0.3 + Math.random() * 0.7, x: p.x, y: p.y + 0.4, z: p.z,
+            scale: 0.8, jet: false, big: false });
+        }
+        /* Chain damage: a barrel cooking off beside a gun can finish
+           it — that kill flows through the normal scoring path. */
+        explosionKillRadius(p, 8.5, 8.5);
+      }
+      function blastWave(pos, big) {
+        var reach = big ? 15 : 10;
+        barrels.forEach(function (b) {
+          if (b.state !== 'live') return;
+          var d = Math.hypot(b.pos.x - pos.x, b.pos.z - pos.z);
+          if (d > reach) return;
+          b.state = 'scheduled';
+          pendingBarrels.push({ t: 0.08 + d / 58 + Math.random() * 0.09, b: b });
+        });
+        /* Neighbouring fixed weapons rock on their mounts as the wave
+           passes; the nearest one or two also lose a light crate/drum
+           a beat later (delay grows with distance). */
+        var neighbours = [];
+        targets.forEach(function (o) {
+          if (o.destroyed) return;
+          if (o.type !== 'ARTY' && o.type !== 'AA' && o.type !== 'HELI') return;
+          var d = Math.hypot(o.pos.x - pos.x, o.pos.z - pos.z);
+          if (d < 3 || d > 30) return;
+          neighbours.push({ o: o, d: d });
+          rockers.push({ mesh: o.mesh, t: 0, amp: 0.012 + 0.05 * (1 - d / 30),
+            phase: Math.random() * 6.283, baseZ: o.mesh.rotation.z });
+        });
+        neighbours.sort(function (p, q) { return p.d - q.d; });
+        neighbours.slice(0, 2).forEach(function (nb) {
+          pendingParts.push({ t: 0.1 + nb.d / 62, fn: function () {
+            if (nb.o.destroyed) return;
+            var ud = nb.o.mesh.userData;
+            if (ud.crates && ud.crates.length) {
+              ejectParts(nb.o, ud.crates, 1, 8, 7.5, 0.24, { trail: 'fire', dust: 0.6, spin: 1.6 });
+            } else if (ud.drums && ud.drums.length) {
+              ejectParts(nb.o, ud.drums, 1, 7.5, 8, 0.42, { trail: 'fire', dust: 0.7 });
+            }
+          } });
+        });
       }
       /* ---- sustained wreck fires ---- */
       var fires = [], pendingBooms = [];
@@ -3003,6 +3234,7 @@
                      : kind === 'BUNKER' ? 0.6 : 1;
 
         /* Flash + light + camera auto-exposure kick */
+        spawnShockShell(pos, big);
         spawnFlash(pos, 11 * S, 22 * S, 0.14, 0.55, 0xffe2ae);
         spawnFlash(pos, 5.5 * S, 10.5 * S, 0.26, 0.72, 0xfff6dc);
         explosionLight.position.copy(pos); explosionLight.position.y += 2;
@@ -3133,6 +3365,20 @@
             cs * (0.6 + Math.random() * 0.8), cs * (0.45 + Math.random() * 0.65), cs * (0.6 + Math.random() * 0.8),
             mat, 1.9 + Math.random() * 1.2, false);
         }
+        /* Shrapnel shards: thin, fast, glowing-edged fragments that
+           outrun the chunk cloud and rain down further out. Count is
+           FXQ-scaled and spawnChunk caps the total, so phones stay
+           within budget. */
+        var nShard = Math.round(17 * S * FXQ) + 4;
+        for (i = 0; i < nShard; i++) {
+          th = Math.random() * 6.283; ph = Math.random() * 1.05;
+          sp = (19 + Math.random() * 24) * S;
+          spawnChunk(pos.x, pos.y + 0.3, pos.z,
+            Math.cos(th) * Math.cos(ph) * sp, Math.sin(ph) * sp + 5, Math.sin(th) * Math.cos(ph) * sp,
+            0.05 + Math.random() * 0.07, 0.03 + Math.random() * 0.05, 0.5 + Math.random() * 0.85,
+            Math.random() < 0.45 ? chunkMats.glow : chunkMats.metal,
+            1.3 + Math.random() * 0.9, false);
+        }
         /* Scorch mark + crater with a raised rim of clods */
         if (aboveGround < 5.5) {
           var scR = (big ? 7.4 : 4.3) * (kind === 'HOUSE' ? 1.3 : 1);
@@ -3167,6 +3413,10 @@
         if (dCam0 < 135 && !REDUCED) {
           state.shake = Math.min(1.25, state.shake + (big ? 0.8 : 0.42) * (1 - dCam0 / 155));
         }
+        /* The wavefront now travels outward: barrels ignite in
+           distance order, neighbouring guns rock and shed light
+           parts. Airbursts high above the ground barely reach them. */
+        if (aboveGround < 14) blastWave(pos, big);
       }
 
       /* ---- wreck transformation ---- */
@@ -3339,6 +3589,20 @@
       }
       function markDestroyed(t) {
         if (t.destroyed) return;
+        /* Tactical chain scoring: base by tier, plus a growing bonus
+           for each consecutive in-order kill. Jumping the queue still
+           counts as a kill, it just breaks the chain. */
+        var tierBefore = currentTier();
+        var inOrder = t.prio === tierBefore;
+        state.chain = inOrder ? state.chain + 1 : 0;
+        var gain = (t.prio === 1 ? 300 : t.prio === 2 ? 200 : 100) +
+          (inOrder ? Math.min(250, Math.max(0, state.chain - 1) * 50) : 0);
+        state.score += gain;
+        state.lastGain = gain;
+        if (state.inField && !state.detonated && !state.bdaCam) {
+          flashFeed((inOrder && state.chain >= 2 ? '戰術連鎖 ×' + state.chain + ' · ' : '✓ ') +
+            t.label + ' +' + gain + '分');
+        }
         t.destroyed = true; t.speed = 0;
         state.kills++;
         state.lastKillName = t.label;
@@ -3740,6 +4004,11 @@
          wrecks kept smoking at empty spots after a reset.) */
       function clearBattlefieldFx() {
         fires.length = 0; pendingBooms.length = 0; rockers.length = 0;
+        pendingBarrels.length = 0;
+        barrels.forEach(function (b) { scene.remove(b.mesh); });
+        barrels.length = 0;
+        shockShells.forEach(function (s) { scene.remove(s.mesh); s.mesh.material.dispose(); });
+        shockShells.length = 0;
         pendingParts.length = 0; wreckAnims.length = 0;
         flyingParts.forEach(function (p) { scene.remove(p.mesh); });
         flyingParts.length = 0;
@@ -3804,6 +4073,25 @@
           w.mesh.scale.setScalar(2 + wk * (w.big ? 27 : 16));
           w.mesh.material.opacity = 0.34 * (1 - wk) * (1 - wk);
           if (wk >= 1) { scene.remove(w.mesh); shockwaves.splice(i, 1); }
+        }
+        /* Airborne pressure shells expand fast and fade quadratically */
+        for (i = shockShells.length - 1; i >= 0; i--) {
+          var sh = shockShells[i]; sh.life += dt;
+          var sk2 = sh.life / sh.max;
+          if (sk2 >= 1) {
+            scene.remove(sh.mesh); sh.mesh.material.dispose();
+            shockShells.splice(i, 1); continue;
+          }
+          sh.mesh.scale.setScalar(1.6 + (1 - Math.pow(1 - sk2, 2.2)) * (sh.big ? 29 : 17));
+          sh.mesh.material.opacity = 0.26 * (1 - sk2) * (1 - sk2);
+        }
+        /* Barrels cook off when the wavefront reaches them */
+        for (i = pendingBarrels.length - 1; i >= 0; i--) {
+          pendingBarrels[i].t -= dt;
+          if (pendingBarrels[i].t <= 0) {
+            var pb2 = pendingBarrels.splice(i, 1)[0];
+            explodeBarrel(pb2.b);
+          }
         }
         /* Solid debris: ballistic, bounce, settle, shrink away */
         for (i = debris.length - 1; i >= 0; i--) {
@@ -4091,6 +4379,39 @@
         state.hitFlash = 1;
         if (!REDUCED) state.shake = Math.min(1, state.shake + 0.3);
         if (state.damage >= 100) triggerDetonation('機體遭防空火力擊毀');
+      }
+      /* Enemy alert (Jarvis): inside an AA (250 m) or bunker (185 m)
+         ring, exposure grows with altitude — high and close means the
+         gunners have you tracked: VTX snow thickens (drawNoise) and
+         their fire gets faster and straighter (stepPhysics). Skimming
+         low, or putting a ridge between you and the gun, bleeds the
+         alert back down. Killing the P1 guns removes the rings. */
+      function updateAlert(dt) {
+        var target = 0, label = '';
+        if (state.inField && !state.onPad && !state.detonated) {
+          var agl = drone.pos.y - terrainH(drone.pos.x, drone.pos.z);
+          var altK = THREE.MathUtils.clamp((agl - 7) / 36, 0, 1);
+          if (altK > 0) {
+            for (var i = 0; i < targets.length; i++) {
+              var t = targets[i];
+              if (t.destroyed || (t.type !== 'AA' && t.type !== 'BUNKER')) continue;
+              var range = t.type === 'AA' ? 250 : 185;
+              var dx = drone.pos.x - t.pos.x, dz = drone.pos.z - t.pos.z;
+              var dist = Math.hypot(dx, dz);
+              if (dist > range) continue;
+              var expo = altK * (1 - dist / range);
+              /* Terrain masking: a ridge on the line to the gun hides
+                 a low drone even inside the ring. */
+              var mx = t.pos.x + dx * 0.5, mz = t.pos.z + dz * 0.5;
+              if (terrainH(mx, mz) > drone.pos.y - 2.5) expo *= 0.22;
+              if (expo > target) { target = expo; label = t.label; }
+            }
+          }
+        }
+        var rate = target > state.alert ? 1.5 : 0.85;
+        state.alert += (target - state.alert) * Math.min(1, dt * rate);
+        if (state.alert < 0.01) state.alert = 0;
+        state.alertLabel = state.alert > 0.04 ? label : '';
       }
 
       /* ---------------- Drone physics ---------------- */
@@ -4400,9 +4721,10 @@
                 else if (bd < 17 && !REDUCED) state.shake = Math.min(1, state.shake + 0.22);
               } });
             } else if (t.type === 'AA') {
-              /* Twin autocannon burst, barrels already tracking */
+              /* Twin autocannon burst, barrels already tracking.
+                 Tracked (high alert) = faster, straighter fire. */
               if (d > 250) return;
-              t.fireCd = 2.1 + Math.random() * 1.5;
+              t.fireCd = (2.1 + Math.random() * 1.5) * (1 - state.alert * 0.28);
               from = t.pos.clone(); from.y += 2.1;
               for (var bi = 0; bi < 4; bi++) {
                 lead = drone.pos.clone().addScaledVector(drone.vel, d / 150 * 0.75);
@@ -4412,12 +4734,13 @@
               }
               spawnFlash(from, 3.2, 6.5, 0.1, 0.65, 0xffd9a0);
               state.underFire = 1.4;
-              hitChance = THREE.MathUtils.clamp(0.4 - d / 620 - drone.vel.length() / 240, 0.05, 0.34);
+              hitChance = THREE.MathUtils.clamp(0.4 - d / 620 - drone.vel.length() / 240, 0.05, 0.34) *
+                (1 + state.alert * 0.75);
               if (Math.random() < hitChance) damageDrone(4 + Math.random() * 7);
             } else if (t.type === 'BUNKER') {
               /* Machine gun from the firing slit, short frequent bursts */
               if (d > 185) return;
-              t.fireCd = 0.95 + Math.random() * 0.8;
+              t.fireCd = (0.95 + Math.random() * 0.8) * (1 - state.alert * 0.25);
               from = t.mesh.localToWorld(t.mesh.userData.slitLocal.clone());
               lead = drone.pos.clone().addScaledVector(drone.vel, d / 150 * 0.7);
               lead.x += (Math.random() - 0.5) * 8; lead.y += (Math.random() - 0.5) * 4.5;
@@ -4425,7 +4748,8 @@
               fireTracer(from, lead);
               spawnFlash(from, 1.8, 3.6, 0.08, 0.6, 0xffd9a0);
               state.underFire = 1.2;
-              hitChance = THREE.MathUtils.clamp(0.2 - d / 900 - drone.vel.length() / 300, 0.02, 0.16);
+              hitChance = THREE.MathUtils.clamp(0.2 - d / 900 - drone.vel.length() / 300, 0.02, 0.16) *
+                (1 + state.alert * 0.7);
               if (Math.random() < hitChance) damageDrone(3 + Math.random() * 5);
             } else if (t.type === 'SHIP') {
               /* Deck machine gun defending the anchorage */
@@ -4585,10 +4909,11 @@
         return state.mission === 'BOMBER' ? '● REC · HD LINK 1080p // CCIP 就緒' : '● REC · VTX 5.8G // 類比圖傳連線中';
       }
       function updateScoreBadges() {
-        $('menuScore').textContent = '目前戰果：' + state.kills + ' / ' + state.totalTargets + ' 擊毀';
-        $('osdKills').textContent = state.mission === 'BOMBER'
-          ? '擊毀 ' + state.kills + ' / ' + state.totalTargets + ' · 彈藥 ' + state.bombs + '/' + state.maxBombs
-          : '擊毀 ' + state.kills + ' / ' + state.totalTargets;
+        $('menuScore').textContent = '目前戰果：' + state.kills + ' / ' + state.totalTargets +
+          ' 擊毀 · ' + state.score + '分';
+        $('osdKills').textContent = '擊毀 ' + state.kills + ' / ' + state.totalTargets +
+          ' · ' + state.score + '分' +
+          (state.mission === 'BOMBER' ? ' · 彈藥 ' + state.bombs + '/' + state.maxBombs : '');
       }
       function hideBanner() {
         state.bannerVisible = false;
@@ -4601,7 +4926,7 @@
         if (state.victory) {
           tag.textContent = 'MISSION COMPLETE';
           title.textContent = '✓ 任務完成 — 全區目標摧毀';
-          text.textContent = state.totalTargets + ' 個目標已全數摧毀。\n本局擊毀 ' + state.kills + ' / ' + state.totalTargets + '，幹得漂亮。';
+          text.textContent = state.totalTargets + ' 個目標已全數摧毀。\n本局擊毀 ' + state.kills + ' / ' + state.totalTargets + '，戰果 ' + state.score + '分，幹得漂亮。';
           btn.textContent = '重置戰場再戰 ▶';
         } else {
           var killed = state.detKilled || [];
@@ -4609,10 +4934,10 @@
           if (killed.length) {
             title.textContent = '命中摧毀 ' + killed.length + ' 個目標';
             text.textContent = (state.detReason || '') + '\n摧毀：' + killed.map(function (t) { return t.label; }).join('、') +
-              '\n累計戰果：' + state.kills + ' / ' + state.totalTargets;
+              '\n累計戰果：' + state.kills + ' / ' + state.totalTargets + ' · ' + state.score + '分';
           } else {
             title.textContent = '無人機損失';
-            text.textContent = (state.detReason || '訊號中斷') + '\n本次未摧毀目標，累計戰果：' + state.kills + ' / ' + state.totalTargets;
+            text.textContent = (state.detReason || '訊號中斷') + '\n本次未摧毀目標，累計戰果：' + state.kills + ' / ' + state.totalTargets + ' · ' + state.score + '分';
           }
           btn.textContent = '新機再戰 ▶';
         }
@@ -4643,11 +4968,11 @@
         var title, sub, miss = false;
         if (state.victory) {
           title = '✓ 任務完成 — 全區目標摧毀';
-          sub = '本局擊毀 ' + state.kills + ' / ' + state.totalTargets;
+          sub = '本局擊毀 ' + state.kills + ' / ' + state.totalTargets + ' · 戰果 ' + state.score + '分';
         } else if (killed.length) {
           title = '✓ 命中摧毀 ' + killed.length + ' 個目標';
           sub = killed.map(function (t) { return t.label; }).join('、') +
-            ' · 累計戰果 ' + state.kills + ' / ' + state.totalTargets;
+            ' · 累計戰果 ' + state.kills + ' / ' + state.totalTargets + ' · ' + state.score + '分';
         } else if (state.bdaCam) {
           miss = true;
           title = '未命中目標';
@@ -4655,7 +4980,7 @@
         } else {
           miss = true;
           title = '未摧毀目標';
-          sub = (state.detReason || '訊號中斷') + ' · 累計戰果 ' + state.kills + ' / ' + state.totalTargets;
+          sub = (state.detReason || '訊號中斷') + ' · 累計戰果 ' + state.kills + ' / ' + state.totalTargets + ' · ' + state.score + '分';
         }
         var key = title + '|' + sub;
         if (key !== captionKey) {
@@ -4668,6 +4993,16 @@
 
       /* ---------------- Controls: sticks + keyboard ---------------- */
       function expo(v) { return v * 0.72 + v * v * v * 0.28; }
+      /* Pilot-customised shaping, applied once in stepControls after
+         every source (touch / keyboard / gamepad / RC) has merged into
+         the on-screen sticks, so one setting covers them all.
+         Defaults (sens 1, dead 0) reproduce the original feel exactly;
+         deadzone rescales so full deflection still reaches full. */
+      function shapeAxis(v) {
+        var m = Math.abs(v), d = state.dead;
+        var shaped = m <= d ? 0 : (m - d) / (1 - d) * (v < 0 ? -1 : 1);
+        return THREE.MathUtils.clamp(expo(shaped) * state.sens, -1.3, 1.3);
+      }
       function stickVisual(pad, knob, rod, stick) {
         var r = pad.getBoundingClientRect();
         var px = 50 + stick.x * 33, py = 50 - stick.y * 33;
@@ -5300,13 +5635,13 @@
         if (state.stickMode === 'US') {
           if (!L.active && !gpOn) { if (lKeyY) L.y = THREE.MathUtils.clamp(L.y + lKeyY * 0.028, -1, 1); if (lKeyX || !K['_lx']) L.x = lKeyX * 0.85; }
           if (!R.active && !gpOn) { R.y = rKeyY * 0.9; R.x = rKeyX * 0.9; }
-          state.throttle = (L.y + 1) / 2; state.yawIn = expo(L.x);
-          state.pitchIn = expo(R.y); state.rollIn = expo(R.x);
+          state.throttle = (L.y + 1) / 2; state.yawIn = shapeAxis(L.x);
+          state.pitchIn = shapeAxis(R.y); state.rollIn = shapeAxis(R.x);
         } else {
           if (!L.active && !gpOn) { L.y = lKeyY * 0.9; L.x = lKeyX * 0.85; }
           if (!R.active && !gpOn) { if (rKeyY) R.y = THREE.MathUtils.clamp(R.y + rKeyY * 0.028, -1, 1); R.x = rKeyX * 0.9; }
-          state.throttle = (R.y + 1) / 2; state.yawIn = expo(L.x);
-          state.pitchIn = expo(L.y); state.rollIn = expo(R.x);
+          state.throttle = (R.y + 1) / 2; state.yawIn = shapeAxis(L.x);
+          state.pitchIn = shapeAxis(L.y); state.rollIn = shapeAxis(R.x);
         }
         if (gpOn && !gp.armed) {
           var thrTouch = isThrottleStickLeft() ? L.active : R.active;
@@ -5491,6 +5826,28 @@
         if (!state.sound && AC) { if (motorGain) motorGain.gain.value = 0; if (windGain) windGain.gain.value = 0; }
         if (state.sound) initAudio();
       });
+      /* Sensitivity / deadzone sliders: live-applied and remembered */
+      function paintSensUI() {
+        $('rngSens').value = Math.round(state.sens * 100);
+        $('rngDead').value = Math.round(state.dead * 100);
+        $('sensVal').textContent = Math.round(state.sens * 100) + '%';
+        $('deadVal').textContent = Math.round(state.dead * 100) + '%';
+      }
+      $('rngSens').addEventListener('input', function () {
+        state.sens = parseInt(this.value, 10) / 100;
+        $('sensVal').textContent = this.value + '%';
+        savePrefs();
+      });
+      $('rngDead').addEventListener('input', function () {
+        state.dead = parseInt(this.value, 10) / 100;
+        $('deadVal').textContent = this.value + '%';
+        savePrefs();
+      });
+      $('btnSensReset').addEventListener('click', function () {
+        state.sens = 1; state.dead = 0;
+        paintSensUI(); savePrefs();
+      });
+      paintSensUI();
       var resetArmed = false, resetTimer = null;
       $('btnResetField').addEventListener('click', function () {
         if (!resetArmed) {
@@ -5694,11 +6051,30 @@
         }
         $('osdDmg').textContent = '機體 ' + Math.round(100 - state.damage) + '%';
         $('osdDmg').style.color = state.damage > 55 ? '#f87171' : '';
-        var nt = nearestTarget();
-        $('osdTgt').textContent = state.rearming ? 'TGT: HOME 補給中 · 剩 ' + Math.max(0, state.rearmT).toFixed(1) + ' 秒'
+        /* Edge-of-HUD tactical line: the current priority tier's
+           nearest target, colour-coded P1 red / P2 amber / P3 green.
+           It replaces the old nearest-target readout — the chain
+           order is the information the pilot acts on. */
+        var pt = priorityTarget();
+        var osdTgtEl = $('osdTgt');
+        osdTgtEl.textContent = state.rearming ? 'TGT: HOME 補給中 · 剩 ' + Math.max(0, state.rearmT).toFixed(1) + ' 秒'
           : state.onPad ? 'TGT: 發射台待命'
           : needResupply ? 'TGT: HOME 光環 · ' + Math.round(home) + ' m（穿過補給）'
-          : nt ? 'TGT: ' + nt.t.label + ' · ' + Math.round(nt.d) + ' m' : 'TGT: 全區淨空';
+          : pt ? 'P' + pt.tier + '優先 ' + pt.t.label + ' ' + Math.round(pt.d) + 'm'
+          : 'TGT: 全區淨空';
+        osdTgtEl.style.color = (!pt || state.onPad || needResupply || state.rearming) ? ''
+          : pt.tier === 1 ? '#fca5a5' : pt.tier === 2 ? '#fcd34d' : '#6ee7a0';
+        /* Alert readout, one small line under the priority target */
+        var alertEl = $('osdAlert');
+        if (state.alert > 0.04 && !state.onPad && !state.detonated) {
+          alertEl.textContent = '⚠ 警戒 ' + Math.round(state.alert * 100) + '% · 降高度避開追蹤';
+          alertEl.style.color = '#fbbf24';
+          alertEl.style.opacity = String(0.55 + state.alert * 0.45);
+        } else if (state.chain >= 2 && !state.onPad) {
+          alertEl.textContent = '戰術連鎖 ×' + state.chain;
+          alertEl.style.color = '#6ee7a0';
+          alertEl.style.opacity = '0.9';
+        } else alertEl.textContent = '';
         var fwd = droneForward();
         var deg = (Math.atan2(fwd.x, -fwd.z) * 180 / Math.PI + 360) % 360;
         var card = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(deg / 45) % 8];
@@ -5752,6 +6128,7 @@
         g.beginPath(); g.moveTo(C, C - 6); g.lineTo(C - 4, C + 5); g.lineTo(C + 4, C + 5); g.closePath(); g.fill();
         g.fillStyle = '#fff'; g.font = '8px monospace'; g.fillText('N', C - 2, 10);
         var hRad = headingDeg * Math.PI / 180;
+        var tierNow = currentTier();
         targets.forEach(function (t) {
           if (t.destroyed) return;
           var dx = t.pos.x - drone.pos.x, dz = t.pos.z - drone.pos.z;
@@ -5767,6 +6144,16 @@
                       : t.type === 'HELI' ? '#a3e635'
                       : t.type === 'SHIP' ? '#38bdf8' : '#f87171';
           g.save(); g.translate(x, y); g.rotate(Math.PI / 4); g.fillRect(-2.6, -2.6, 5.2, 5.2); g.restore();
+          /* Priority ring: P1 red, P2 amber, P3 none; the current
+             tier's ring pulses so the chain order reads at a glance. */
+          if (t.prio < 3) {
+            var isNow = t.prio === tierNow;
+            g.strokeStyle = t.prio === 1 ? 'rgba(248,113,113,.95)' : 'rgba(252,211,77,.9)';
+            g.lineWidth = isNow ? 1.8 : 1.1;
+            g.globalAlpha = isNow && !REDUCED ? 0.65 + Math.sin(performance.now() / 260) * 0.35 : 0.85;
+            g.beginPath(); g.arc(x, y, isNow ? 6.4 : 5.2, 0, 6.3); g.stroke();
+            g.globalAlpha = 1;
+          }
         });
         /* HOME pad on the map (bomber only): a quiet H while armed,
            enlarged and pulsing once the bay is empty. Beyond radar
@@ -5929,23 +6316,39 @@
         // target markers — kept tiny and quiet like a real feed: a small
         // diamond outline, distance only when closing in, no name labels
         // floating over the picture. KeyC toggles them off entirely.
-        if (state.showCross) targets.forEach(function (t) {
-          if (t.destroyed) return;
-          var d = drone.pos.distanceTo(t.pos);
-          if (d > 520) return;
-          var sp = projectToScreen(t.pos.clone().add(new THREE.Vector3(0, 2.2, 0)));
-          if (!sp || sp.x < -40 || sp.x > W + 40 || sp.y < -40 || sp.y > H + 40) return;
-          var col = t.type === 'HOUSE' ? 'rgba(251,191,36,.72)' : 'rgba(248,113,113,.72)';
-          rigCtx.strokeStyle = col; rigCtx.lineWidth = 1.2;
-          rigCtx.save(); rigCtx.translate(sp.x, sp.y); rigCtx.rotate(Math.PI / 4);
-          var s = Math.max(4, 10 - d / 70);
-          rigCtx.strokeRect(-s / 2, -s / 2, s, s); rigCtx.restore();
-          if (d < 220) {
-            rigCtx.fillStyle = col; rigCtx.font = '10px "Share Tech Mono", monospace';
-            rigCtx.textAlign = 'center';
-            rigCtx.fillText(Math.round(d) + 'm', sp.x, sp.y - 10);
-          }
-        });
+        if (state.showCross) {
+          var tierMark = currentTier();
+          targets.forEach(function (t) {
+            if (t.destroyed) return;
+            var d = drone.pos.distanceTo(t.pos);
+            if (d > 520) return;
+            var sp = projectToScreen(t.pos.clone().add(new THREE.Vector3(0, 2.2, 0)));
+            if (!sp || sp.x < -40 || sp.x > W + 40 || sp.y < -40 || sp.y > H + 40) return;
+            /* Priority colour code, kept tiny: P1 red double-diamond,
+               P2 amber, P3 quiet green; current tier pulses. */
+            var isNow = t.prio === tierMark;
+            var pulse = isNow && !REDUCED ? 0.72 + Math.sin(performance.now() / 240) * 0.28 : 0.72;
+            var col = t.prio === 1 ? 'rgba(248,113,113,' + pulse + ')'
+                    : t.prio === 2 ? 'rgba(252,211,77,' + pulse + ')'
+                    : 'rgba(110,231,160,.5)';
+            rigCtx.strokeStyle = col; rigCtx.lineWidth = isNow ? 1.7 : 1.1;
+            var s = Math.max(4, 10 - d / 70) * (isNow ? 1.25 : 1);
+            rigCtx.save(); rigCtx.translate(sp.x, sp.y); rigCtx.rotate(Math.PI / 4);
+            rigCtx.strokeRect(-s / 2, -s / 2, s, s);
+            if (t.prio === 1) rigCtx.strokeRect(-s * 0.82, -s * 0.82, s * 1.64, s * 1.64);
+            rigCtx.restore();
+            if (d < 260 && t.prio < 3) {
+              rigCtx.fillStyle = col; rigCtx.font = 'bold 9px "Share Tech Mono", monospace';
+              rigCtx.textAlign = 'center';
+              rigCtx.fillText('P' + t.prio, sp.x, sp.y - s - 9);
+            }
+            if (d < 220) {
+              rigCtx.fillStyle = col; rigCtx.font = '10px "Share Tech Mono", monospace';
+              rigCtx.textAlign = 'center';
+              rigCtx.fillText(Math.round(d) + 'm', sp.x, sp.y - 10);
+            }
+          });
+        }
         drawHomeMarker(W, H);
         if (state.mission === 'BOMBER') {
           if (state.bomberDown && state.showCcip && !state.bdaCam) {
@@ -6229,7 +6632,10 @@
         // Real 5.8G analog snow, at HALF the previous strength (pilot
         // feedback: the grain was swamping the picture). Still heavier
         // with range / low altitude / damage, just half as much of it.
-        var intensity = 0.13 + Math.min(0.14, home / 3200) + (agl < 5 ? 0.035 : 0) + state.damage * 0.00075;
+        // Enemy alert adds on top: tracked high inside an AA/bunker
+        // ring, the feed breaks up harder until you drop low.
+        var intensity = 0.13 + Math.min(0.14, home / 3200) + (agl < 5 ? 0.035 : 0) +
+          state.damage * 0.00075 + state.alert * 0.17;
         // Fresh grain EVERY frame so it shimmers like live RF snow.
         var d = noiseImg.data, bwMode = state.colorMode === 'BW';
         for (var i = 0; i < d.length; i += 4) {
@@ -6247,7 +6653,7 @@
         }
         noiseOffCtx.putImageData(noiseImg, 0, 0);
         noiseCtx.clearRect(0, 0, noiseCanvas.width, noiseCanvas.height);
-        noiseCtx.globalAlpha = Math.min(0.31, intensity);
+        noiseCtx.globalAlpha = Math.min(0.31 + state.alert * 0.15, intensity);
         noiseCtx.imageSmoothingEnabled = true;
         noiseCtx.drawImage(noiseOff, 0, 0, noiseCanvas.width, noiseCanvas.height);
         noiseCtx.globalAlpha = 1;
@@ -6452,6 +6858,7 @@
           }
           if (steps === 3) acc = 0;
           updateTargets(dt, tNow);
+          updateAlert(dt);
           updateEffects(dt);
           updateCamera(dt, tNow);
           // shadow camera follows the action
@@ -6477,6 +6884,9 @@
         tracers: tracers, fireTracer: fireTracer,
         wreckParts: wreckParts, scene: scene, gp: gp, pollGamepad: pollGamepad,
         dropBomb: dropBomb, landAtHome: landAtHome, PAD: PAD,
+        barrels: barrels, pendingBarrels: pendingBarrels,
+        currentTier: currentTier, priorityTarget: priorityTarget,
+        updateAlert: updateAlert, explodeBarrel: explodeBarrel,
         checkGateResupply: checkGateResupply, needsService: needsService,
         homeBeacon: homeBeacon, homeRingPulse: homeRingPulse, homeGate: homeGate };
       animate();
