@@ -165,6 +165,15 @@
       .drop-btn:active { transform: translateX(-50%) scale(.93); }
       .drop-btn.not-ready { background: radial-gradient(circle at 50% 38%, #3f4448, #1c1f22 72%); border-color: rgba(180,190,180,.55); color: #c9cec9; }
       .drop-btn.not-ready .drop-count { color: #9aa39a; }
+      /* Bombs expended: the same button becomes the return-home guide
+         (amber, HOME distance counting down); while the ground crew
+         rearms on the pad it turns green and pulses with progress. */
+      .drop-btn.return { background: radial-gradient(circle at 50% 38%, #b45309, #78350f 72%); border-color: rgba(253,230,138,.95); color: #fffbeb; }
+      .drop-btn.return .drop-count { color: #fde68a; }
+      .drop-btn.rearming { background: radial-gradient(circle at 50% 38%, #059669, #064e3b 72%); border-color: rgba(167,243,208,.95); color: #ecfdf5; animation: rearmPulse 1s ease-in-out infinite; }
+      .drop-btn.rearming .drop-count { color: #a7f3d0; }
+      @keyframes rearmPulse { 0%,100% { box-shadow: 0 0 0 0 rgba(52,211,153,.45), 0 8px 22px rgba(0,0,0,.75); } 50% { box-shadow: 0 0 0 9px rgba(52,211,153,0), 0 8px 22px rgba(0,0,0,.75); } }
+      @media (prefers-reduced-motion: reduce) { .drop-btn.rearming { animation: none; } }
       .drop-btn.dropped { border-color: #fde68a; box-shadow: 0 0 0 5px rgba(253,230,138,.35), 0 8px 22px rgba(0,0,0,.75); }
       @media (orientation: landscape) and (max-height: 520px) {
         .drop-btn { width: 64px; height: 64px; min-height: 64px; bottom: calc(max(8px, env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)) + 58px); }
@@ -400,7 +409,7 @@
     <div id="osdLayer" class="hidden">
       <button id="btnMenuHud" type="button" class="hamburger-btn" aria-label="選單"><span></span><span></span><span></span></button>
       <button id="btnCamView" type="button" class="cam-chip hidden">視角：垂直投彈鏡</button>
-      <button id="btnDrop" type="button" class="drop-btn hidden" aria-label="投彈"><span class="drop-label">投彈</span><span class="drop-count" id="dropCount">彈藥 4 / 4</span></button>
+      <button id="btnDrop" type="button" class="drop-btn hidden" aria-label="投彈"><span class="drop-label" id="dropLabel">投彈</span><span class="drop-count" id="dropCount">彈藥 4 / 4</span></button>
       <div class="osd-top osd-text">
         <div class="col">
           <div><span id="osdBatt" class="osd-big">25.2V</span> <span id="osdAmps">00.0A</span> <span id="osdMah" class="osd-dim">0000mAh</span></div>
@@ -513,6 +522,7 @@
           <div class="cfg">
             <div class="cfg-title"><span>3. 機頭彈頭與引爆銅線</span><span class="cfg-sub">FPV 前視疊加</span></div>
             <button id="btnPayloadView" type="button" class="cfg-btn plain"><span id="payloadViewTxt">PG-7V 彈頭 + 觸發銅線</span><span class="swap">切換 ⇄</span></button>
+            <p id="payloadDesc" class="hidden"></p>
           </div>
           <div class="cfg">
             <div class="cfg-title"><span>4. FPV 鏡頭仰角</span><span class="cfg-sub">Camera Tilt</span></div>
@@ -637,6 +647,8 @@
         kills: 0, totalTargets: 22,
         flightTime: 0, mahUsed: 0, damage: 0,
         bombs: 4, maxBombs: 4,
+        rearming: false, rearmT: 0, rearmTotal: 3,   // HOME pad ground-crew service
+        homeApproachMsg: false,
         underFire: 0, shake: 0, hitFlash: 0,
         lastKillName: '', menuAngle: 0,
         victory: false
@@ -794,6 +806,18 @@
           o.frequency.exponentialRampToValueAtTime(300, t + 0.07);
           g.gain.setValueAtTime(0.06, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
           o.connect(g); g.connect(AC.destination); o.start(t); o.stop(t + 0.09);
+        } catch (e) {}
+      }
+      /* Ground-station confirmation beeps (touchdown / rearm complete). */
+      function playBeep(freq, delay, dur) {
+        if (!AC || !state.sound) return;
+        try {
+          var t = AC.currentTime + (delay || 0), o = AC.createOscillator(), g = AC.createGain();
+          o.type = 'sine'; o.frequency.setValueAtTime(freq, t);
+          g.gain.setValueAtTime(0.0001, t);
+          g.gain.exponentialRampToValueAtTime(0.07, t + 0.015);
+          g.gain.exponentialRampToValueAtTime(0.001, t + (dur || 0.14));
+          o.connect(g); g.connect(AC.destination); o.start(t); o.stop(t + (dur || 0.14) + 0.02);
         } catch (e) {}
       }
 
@@ -1562,7 +1586,11 @@
         updateScoreBadges();
       }
 
-      /* Launch base */
+      /* Launch base (= HOME resupply pad for the bomber). The beacon
+         pillar + pulsing ring stay hidden until the bomber is out of
+         bombs (or being serviced), then mark the pad from across the
+         map so the pilot can fly home and land for a rearm. */
+      var homeBeacon = null, homeRingPulse = null;
       (function buildBase() {
         var g = new THREE.Group();
         var padM = new THREE.MeshStandardMaterial({ color: 0x3f4442, roughness: 0.85 });
@@ -1590,6 +1618,38 @@
         panel.position.set(PAD.x + 3.2, 4.6, PAD.z + 3.4); panel.rotation.y = 0.7; g.add(panel);
         var table = shadowed(new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.1, 1.1), woodM));
         table.position.set(PAD.x - 3.4, 0.85, PAD.z + 1.2); g.add(table);
+        /* Painted H on the pad deck, readable in the down-looking
+           camera on final approach. */
+        var hc = document.createElement('canvas'); hc.width = hc.height = 256;
+        var hg = hc.getContext('2d');
+        hg.clearRect(0, 0, 256, 256);
+        hg.fillStyle = 'rgba(236,253,245,.92)';
+        hg.font = '900 190px Arial, sans-serif'; hg.textAlign = 'center'; hg.textBaseline = 'middle';
+        hg.fillText('H', 128, 138);
+        var hTex = new THREE.CanvasTexture(hc);
+        var hMark = new THREE.Mesh(new THREE.PlaneGeometry(5.4, 5.4),
+          new THREE.MeshBasicMaterial({ map: hTex, transparent: true, depthWrite: false }));
+        hMark.rotation.x = -Math.PI / 2; hMark.position.set(PAD.x, 0.39, PAD.z); g.add(hMark);
+        /* Return-home beacon: a tall additive light pillar over the pad
+           plus a pulsing ground ring. Toggled from updateOsd(). */
+        homeBeacon = new THREE.Group();
+        var pillar = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.9, 120, 20, 1, true),
+          new THREE.MeshBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.15,
+            side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+        pillar.position.set(PAD.x, 60, PAD.z); homeBeacon.add(pillar);
+        var pillarCore = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 1.05, 120, 12, 1, true),
+          new THREE.MeshBasicMaterial({ color: 0xa7f3d0, transparent: true, opacity: 0.22,
+            side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+        pillarCore.position.set(PAD.x, 60, PAD.z); homeBeacon.add(pillarCore);
+        homeBeacon.visible = false;
+        g.add(homeBeacon);
+        homeRingPulse = new THREE.Mesh(new THREE.RingGeometry(5.1, 5.9, 44),
+          new THREE.MeshBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.8,
+            side: THREE.DoubleSide, depthWrite: false }));
+        homeRingPulse.rotation.x = -Math.PI / 2;
+        homeRingPulse.position.set(PAD.x, 0.42, PAD.z);
+        homeRingPulse.visible = false;
+        g.add(homeRingPulse);
         scene.add(g);
       })();
 
@@ -3595,6 +3655,7 @@
         if (hbR) { hbR.classList.remove('on'); hbR.textContent = '起飛・懸停'; }
         state.throttle = 0; state.mahUsed = 0; state.damage = 0; state.flightTime = 0;
         state.bombs = state.maxBombs; state.underFire = 0; state.hitFlash = 0;
+        state.rearming = false; state.rearmT = 0; state.homeApproachMsg = false;
         state.leftStick.x = 0; state.rightStick.x = 0;
         state.leftStick.active = false; state.rightStick.active = false;
         state.leftStick.owner = null; state.rightStick.owner = null;
@@ -3605,6 +3666,36 @@
         else { state.leftStick.y = -1; state.rightStick.y = 0; }
         droneGroup.visible = true;
         hideBanner();
+        updateScoreBadges();
+      }
+      /* Bomber touchdown on the HOME pad: park the airframe and start
+         the ground-crew service (rearm + battery swap + repair). The
+         pilot may abort by pushing throttle past the liftoff point,
+         which cancels the service with whatever is still aboard. */
+      function landAtHome() {
+        state.onPad = true;
+        drone.vel.set(0, 0, 0); drone.angVel.set(0, 0, 0);
+        state.autoHover = false;
+        var hbL = document.getElementById('btnHover');
+        if (hbL) { hbL.classList.remove('on'); hbL.textContent = '起飛・懸停'; }
+        state.homeApproachMsg = false;
+        var needsService = state.bombs < state.maxBombs || state.mahUsed > 50 || state.damage > 0;
+        state.rearming = needsService;
+        state.rearmT = needsService ? state.rearmTotal : 0;
+        flashFeed(needsService ? '已落地 HOME · 地勤補給中…' : '已落地 HOME · 補給充足，可再起飛');
+        playBeep(880, 0, 0.12);
+        gpRumble(0.3, 0.5, 160);
+        if (navigator.vibrate) { try { navigator.vibrate(45); } catch (err) {} }
+        updateScoreBadges();
+      }
+      function completeRearm() {
+        state.rearming = false; state.rearmT = 0;
+        state.bombs = state.maxBombs;
+        state.mahUsed = 0; state.damage = 0; state.underFire = 0;
+        flashFeed('補給完成 · 彈藥 ' + state.bombs + '/' + state.maxBombs + ' · 電池已更換 · 推油門再戰');
+        playBeep(880, 0, 0.11); playBeep(1318, 0.13, 0.16);
+        gpRumble(0.25, 0.6, 200);
+        if (navigator.vibrate) { try { navigator.vibrate([35, 60, 35]); } catch (err) {} }
         updateScoreBadges();
       }
       function triggerDetonation(reason) {
@@ -3625,8 +3716,9 @@
       }
       function dropBomb() {
         if (state.mission !== 'BOMBER' || state.detonated || state.onPad || state.bdaCam) return;
-        if (state.bombs <= 0) { flashFeed('彈藥耗盡 // NO BOMBS'); return; }
+        if (state.bombs <= 0) { flashFeed('彈藥耗盡 — 依 HOME 標記返航，落地補給'); return; }
         state.bombs--;
+        if (state.bombs <= 0) flashFeed('最後一顆已投出 — 之後回 HOME 落地補給');
         var bm = new THREE.Group();
         var body = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.42, 8),
           new THREE.MeshStandardMaterial({ color: 0x4d5a3a, roughness: 0.5, metalness: 0.3 }));
@@ -3677,7 +3769,7 @@
           drone.pos.addScaledVector(drone.vel, sdt);
           // --- ground ---
           var gY = terrainH(drone.pos.x, drone.pos.z);
-          var floorY = (Math.hypot(drone.pos.x - PAD.x, drone.pos.z - PAD.z) < 4.6) ? 0.36 : gY;
+          var floorY = (Math.hypot(drone.pos.x - PAD.x, drone.pos.z - PAD.z) < 5.6) ? 0.36 : gY;
           // Liftoff is decided by throttle alone. (Previously it was only
           // checked inside the ground-penetration test below, but that
           // test parks the drone exactly ON its boundary — pos.y becomes
@@ -3687,25 +3779,60 @@
           // no battery drain, no flight timer, no target collision.)
           var wasPad = state.onPad;
           if (wasPad) {
-            if (state.throttle > 0.42) { state.onPad = false; }
-            else {
+            if (state.throttle > 0.42) {
+              state.onPad = false;
+              if (state.rearming) {
+                state.rearming = false; state.rearmT = 0;
+                flashFeed('補給中斷 — 彈藥 ' + state.bombs + '/' + state.maxBombs + '，回 HOME 落地可續補');
+              }
+            } else {
               if (drone.pos.y < floorY + 0.3) drone.pos.y = floorY + 0.3;
               drone.vel.set(0, 0, 0);
+              /* Settle level on the gear after touchdown (keeps the
+                 heading the pilot landed with). */
+              if (Math.hypot(fwd.x, fwd.z) > 0.2) {
+                _q.setFromEuler(_e.set(0, -Math.atan2(fwd.x, -fwd.z), 0, 'XYZ'));
+                drone.quat.slerp(_q, Math.min(1, sdt * 6)).normalize();
+              }
             }
           }
           if (!wasPad && drone.pos.y < floorY + 0.3) {
             var impact = drone.vel.length();
+            var sinkRate = -drone.vel.y;
+            var horizRate = Math.hypot(drone.vel.x, drone.vel.z);
+            var padDist = Math.hypot(drone.pos.x - PAD.x, drone.pos.z - PAD.z);
             drone.pos.y = floorY + 0.3;
             if (!state.detonated) {
+              var liftoffScrape = false;
               if (state.mission === 'KAMIKAZE') { triggerDetonation(impact > 7 ? '高速撞擊地面引爆' : '觸地引爆'); }
-              else if (impact > 6 || drone.pos.y <= gY + 0.32) { triggerDetonation('機體撞擊地面墜毀'); }
-              drone.vel.set(0, 0, 0);
+              else if (padDist <= 5.6 && sinkRate <= 0.8 && state.throttle >= 0.42) {
+                /* Still climbing away after liftoff / rearm abort: a
+                   deck scrape, not a touchdown — don't re-park. */
+                liftoffScrape = true;
+              }
+              else if (padDist <= 5.6 && impact <= 7 && sinkRate <= 6 && horizRate <= 5.5 && up.y > 0.55) {
+                /* Soft touchdown on the HOME pad: park + rearm instead
+                   of the old behaviour (surviving on the deck in a
+                   half-airborne state with no way to resupply). */
+                drone.pos.y = 0.66;
+                landAtHome();
+              }
+              else if (padDist <= 5.6) { triggerDetonation('降落過重／姿態不正，機體損毀'); }
+              else if (impact <= 7) { triggerDetonation('未降落在 HOME 起降台，機體損毀'); }
+              else { triggerDetonation('機體撞擊地面墜毀'); }
+              if (liftoffScrape) drone.vel.y = Math.max(0, drone.vel.y);
+              else drone.vel.set(0, 0, 0);
             }
           }
           if (drone.pos.y > 320) { drone.pos.y = 320; drone.vel.y = Math.min(drone.vel.y, 0); }
           var bd = 820;
           drone.pos.x = THREE.MathUtils.clamp(drone.pos.x, -bd, bd);
           drone.pos.z = THREE.MathUtils.clamp(drone.pos.z, -bd, bd);
+        }
+        // --- HOME pad rearm service ---
+        if (state.rearming && state.onPad && !state.detonated) {
+          state.rearmT -= dt;
+          if (state.rearmT <= 0) completeRearm();
         }
         // --- target collision (kamikaze) ---
         if (!state.detonated && !state.onPad && state.mission === 'KAMIKAZE') {
@@ -3932,11 +4059,13 @@
       function flashFeed(msg) {
         $('osdFeed').textContent = msg;
         if (feedTimer) clearTimeout(feedTimer);
-        feedTimer = setTimeout(function () { $('osdFeed').textContent = defaultFeed(); }, 2600);
+        feedTimer = setTimeout(function () { feedTimer = null; $('osdFeed').textContent = defaultFeed(); }, 2600);
       }
       function defaultFeed() {
+        if (state.rearming) return 'HOME 補給中 · 地勤整備…';
         if (state.onPad) return '地面站待命';
         if (state.detonated) return '訊號中斷 // SIGNAL LOST';
+        if (state.mission === 'BOMBER' && state.bombs <= 0) return '彈藥耗盡 · 依 HOME 標記返航補給';
         if (state.underFire > 0) return '⚠ 遭地面火力射擊 // TAKING FIRE';
         return state.mission === 'BOMBER' ? '● REC · HD LINK 1080p // CCIP 就緒' : '● REC · VTX 5.8G // 類比圖傳連線中';
       }
@@ -4727,6 +4856,8 @@
         $('btnMissionB').className = 'mission-btn' + (!K ? ' sel-b' : '');
         $('pickK').textContent = K ? '已選擇' : '點擊選擇';
         $('pickB').textContent = !K ? '已選擇' : '點擊選擇';
+        $('payloadDesc').classList.toggle('hidden', K);
+        if (!K) $('payloadDesc').textContent = '4 顆榴彈投完後，依雷達 H 與畫面 HOME 標記返航，緩降落在起降台上，地勤會自動補滿彈藥、更換電池並修復機體，再推油門起飛作戰（也可提前返航補給）。';
         if (K) {
           cfgTitle(2).textContent = '3. 機頭彈頭與引爆銅線';
           $('payloadViewTxt').textContent =
@@ -4870,6 +5001,8 @@
       function openMenu() {
         state.inField = false;
         state.orbitCam = false; state.bdaCam = false;
+        if (homeBeacon) homeBeacon.visible = false;
+        if (homeRingPulse) homeRingPulse.visible = false;
         hideBanner();
         osdLayer.classList.add('hidden');
         menuModal.classList.remove('hidden');
@@ -4890,12 +5023,27 @@
       function updateDropBtn() {
         if (state.mission !== 'BOMBER') return;
         var ready = state.inField && !state.onPad && !state.detonated && !state.bdaCam && state.bombs > 0;
-        var key = ready + '|' + state.bombs + '|' + (performance.now() < dropMsgUntil);
+        /* Three faces: 投彈 (armed) / 返航 (bombs gone, HOME distance
+           counting down) / 補給中 (on the pad, service progress). */
+        var mode = state.rearming ? 'rearm'
+          : (state.inField && !state.onPad && !state.detonated && state.bombs <= 0) ? 'return' : 'drop';
+        var homeDist = Math.round(Math.hypot(drone.pos.x - PAD.x, drone.pos.z - PAD.z));
+        var rearmPct = state.rearmTotal > 0
+          ? Math.max(0, Math.min(100, Math.round((1 - state.rearmT / state.rearmTotal) * 100))) : 100;
+        var key = mode + '|' + ready + '|' + state.bombs + '|' + (performance.now() < dropMsgUntil) +
+          '|' + (mode === 'return' ? homeDist : mode === 'rearm' ? rearmPct : '');
         if (key === dropBtnKey) return;
         dropBtnKey = key;
-        $('btnDrop').classList.toggle('not-ready', !ready);
+        var btn = $('btnDrop');
+        btn.classList.toggle('not-ready', !ready && mode === 'drop');
+        btn.classList.toggle('return', mode === 'return');
+        btn.classList.toggle('rearming', mode === 'rearm');
+        btn.setAttribute('aria-label', mode === 'return' ? '彈藥耗盡，返航 HOME 補給' : mode === 'rearm' ? 'HOME 補給中' : '投彈');
+        $('dropLabel').textContent = mode === 'return' ? '返航' : mode === 'rearm' ? '補給中' : '投彈';
         if (performance.now() >= dropMsgUntil) {
-          $('dropCount').textContent = state.bombs > 0 ? '彈藥 ' + state.bombs + ' / ' + state.maxBombs : '彈藥耗盡';
+          $('dropCount').textContent = mode === 'return' ? 'HOME ' + homeDist + 'm'
+            : mode === 'rearm' ? '補給 ' + rearmPct + '%'
+            : state.bombs > 0 ? '彈藥 ' + state.bombs + ' / ' + state.maxBombs : '彈藥耗盡';
         }
       }
       function onDropTap(e) {
@@ -4906,9 +5054,16 @@
         initAudio(); if (AC && AC.state === 'suspended') AC.resume();
         var msg = null;
         if (!state.inField || state.detonated) return;
-        else if (state.onPad) msg = '先起飛再投';
+        else if (state.rearming) msg = '補給中…';
+        else if (state.onPad) msg = state.bombs > 0 ? '先起飛再投' : '補給完成再飛';
         else if (state.bdaCam) msg = '評估中…';
-        else if (state.bombs <= 0) msg = '彈藥耗盡';
+        else if (state.bombs <= 0) {
+          /* Tapping 返航 also flips to the forward camera — the
+             down-looking CCIP view is no use with an empty bay. */
+          if (state.bomberDown) toggleCamera();
+          flashFeed('依 HOME 標記返航，緩降落在起降台補給');
+          msg = '回HOME補給';
+        }
         if (msg) {
           $('dropCount').textContent = msg;
           dropMsgUntil = now + 1300; dropBtnKey = '';
@@ -4956,6 +5111,23 @@
         $('osdAmps').textContent = amps.toFixed(1) + 'A';
         $('osdMah').textContent = fmt(state.mahUsed, 4) + 'mAh';
         var home = Math.hypot(drone.pos.x - PAD.x, drone.pos.z - PAD.z);
+        var needResupply = state.mission === 'BOMBER' && state.bombs <= 0 && !state.detonated && !state.victory;
+        /* HOME beacon pillar + pulsing pad ring while the bomber must
+           return (pillar hides once parked so it doesn't fill the
+           cockpit view during the service). */
+        if (homeBeacon) homeBeacon.visible = needResupply && !state.onPad;
+        if (homeRingPulse) {
+          homeRingPulse.visible = needResupply || state.rearming;
+          if (homeRingPulse.visible) {
+            var pulseK = REDUCED ? 1 : 1 + Math.sin(performance.now() / 260) * 0.13;
+            homeRingPulse.scale.set(pulseK, pulseK, 1);
+            homeRingPulse.material.opacity = REDUCED ? 0.8 : 0.55 + Math.sin(performance.now() / 260) * 0.3;
+          }
+        }
+        if (needResupply && !state.onPad && !state.bdaCam && home < 30 && !state.homeApproachMsg) {
+          state.homeApproachMsg = true;
+          flashFeed('HOME 上空 — 對準 H 標誌緩降落台');
+        } else if (home > 85) state.homeApproachMsg = false;
         var rssi = Math.max(6, Math.round(99 - home * 0.085 - Math.max(0, 26 - drone.pos.y) * 0.35));
         if (state.mission === 'KAMIKAZE') {
           $('osdVtx').textContent = '5.8G R4 5769';
@@ -4969,8 +5141,10 @@
         $('osdDmg').textContent = '機體 ' + Math.round(100 - state.damage) + '%';
         $('osdDmg').style.color = state.damage > 55 ? '#f87171' : '';
         var nt = nearestTarget();
-        $('osdTgt').textContent = state.onPad ? 'TGT: 發射台待命' :
-          nt ? 'TGT: ' + nt.t.label + ' · ' + Math.round(nt.d) + ' m' : 'TGT: 全區淨空';
+        $('osdTgt').textContent = state.rearming ? 'TGT: HOME 補給中 · 剩 ' + Math.max(0, state.rearmT).toFixed(1) + ' 秒'
+          : state.onPad ? 'TGT: 發射台待命'
+          : needResupply ? 'TGT: HOME 起降台 · ' + Math.round(home) + ' m（落地補給）'
+          : nt ? 'TGT: ' + nt.t.label + ' · ' + Math.round(nt.d) + ' m' : 'TGT: 全區淨空';
         var fwd = droneForward();
         var deg = (Math.atan2(fwd.x, -fwd.z) * 180 / Math.PI + 360) % 360;
         var card = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(deg / 45) % 8];
@@ -4980,7 +5154,10 @@
         $('osdAlt').textContent = 'ALT ' + alt.toFixed(1) + ' m';
         $('osdSpd').textContent = 'SPD ' + fmt(speed * 3.6, 3) + ' km/h';
         $('osdThr').textContent = 'THR ' + fmt(state.throttle * 100, 2) + '%';
-        $('osdHome').textContent = 'HOME ' + fmt(home, 3) + ' m';
+        $('osdHome').textContent = (needResupply || state.rearming ? '⌂ HOME ' : 'HOME ') + fmt(home, 3) + ' m' +
+          (needResupply && !state.onPad ? ' · 補給' : '');
+        $('osdHome').style.color = (needResupply || state.rearming) ? '#6ee7a0' : '';
+        $('osdHome').style.fontWeight = (needResupply || state.rearming) ? 'bold' : '';
         var mm = fmt(state.flightTime / 60, 2), ss = fmt(state.flightTime % 60, 2);
         $('osdTimerLine').textContent = mm + ':' + ss;
         $('osdModeLine').textContent = '[' + state.flightMode + '] ' + (state.detonated ? 'SIGNAL LOST' : 'ARMED') +
@@ -4993,10 +5170,13 @@
         // warnings
         var agl = drone.pos.y - terrainH(drone.pos.x, drone.pos.z);
         var warn = $('osdWarn');
+        warn.style.color = '#f87171';
         if (state.onPad && !state.detonated && gp.connected && gp.latched && !gp.armed) { warn.textContent = '** 油門未解鎖：先把油門拉到最低 **'; warn.classList.remove('hidden'); warn.classList.remove('blink'); }
+        else if (state.rearming) { warn.textContent = '** HOME 補給中 · 剩 ' + Math.max(0, state.rearmT).toFixed(1) + ' 秒 **'; warn.style.color = '#6ee7a0'; warn.classList.remove('hidden'); warn.classList.remove('blink'); }
         else if (state.underFire > 0 && !state.detonated) { warn.textContent = '** UNDER FIRE // 遭射擊 **'; warn.classList.remove('hidden'); warn.classList.add('blink'); }
-        else if (!state.onPad && !state.detonated && agl < 3.2 && speed > 9) { warn.textContent = '** PULL UP // 高度過低 **'; warn.classList.remove('hidden'); warn.classList.remove('blink'); }
-        else if (totalV < 20.5 && !state.onPad && !state.detonated) { warn.textContent = '** LOW BATTERY // 電壓過低 **'; warn.classList.remove('hidden'); warn.classList.add('blink'); }
+        else if (needResupply && !state.onPad && !state.bdaCam) { warn.textContent = home < 30 ? '** 對準 H 標誌 · 緩降落台補給 **' : '** 彈藥耗盡 · 回 HOME 補給 **'; warn.style.color = '#fcd34d'; warn.classList.remove('hidden'); warn.classList.add('blink'); }
+        else if (!state.onPad && !state.detonated && agl < 3.2 && speed > 9 && home > 35) { warn.textContent = '** PULL UP // 高度過低 **'; warn.classList.remove('hidden'); warn.classList.remove('blink'); }
+        else if (totalV < 20.5 && !state.onPad && !state.detonated) { warn.textContent = state.mission === 'BOMBER' ? '** LOW BATTERY · 回 HOME 換電池 **' : '** LOW BATTERY // 電壓過低 **'; warn.classList.remove('hidden'); warn.classList.add('blink'); }
         else warn.classList.add('hidden');
         drawRadar(deg);
         updateDropBtn();
@@ -5032,6 +5212,33 @@
                       : t.type === 'AA' ? '#22d3ee' : '#f87171';
           g.save(); g.translate(x, y); g.rotate(Math.PI / 4); g.fillRect(-2.6, -2.6, 5.2, 5.2); g.restore();
         });
+        /* HOME pad on the map (bomber only): a quiet H while armed,
+           enlarged and pulsing once the bay is empty. Beyond radar
+           range it clamps to the rim in the home direction, so it
+           always works as a return bearing. */
+        if (state.mission === 'BOMBER') {
+          var hdx = PAD.x - drone.pos.x, hdz = PAD.z - drone.pos.z;
+          var hdist = Math.hypot(hdx, hdz);
+          var hang = Math.atan2(hdx, -hdz) - hRad;
+          var needHome = state.bombs <= 0 && !state.detonated && !state.victory;
+          var hr = needHome ? 9.5 : 7;
+          var hrr = Math.min(hdist / 340, 1) * (R - hr - 1);
+          var hx = C + Math.sin(hang) * hrr, hy = C - Math.cos(hang) * hrr;
+          if (needHome && !REDUCED) {
+            var hpulse = hr + 3.5 + Math.sin(performance.now() / 220) * 2.2;
+            g.strokeStyle = 'rgba(52,211,153,.75)'; g.lineWidth = 1.6;
+            g.beginPath(); g.arc(hx, hy, hpulse, 0, 6.3); g.stroke();
+          }
+          g.fillStyle = 'rgba(4,40,28,.92)';
+          g.strokeStyle = needHome ? '#34d399' : 'rgba(110,231,160,.65)';
+          g.lineWidth = needHome ? 2 : 1.2;
+          g.beginPath(); g.arc(hx, hy, hr, 0, 6.3); g.fill(); g.stroke();
+          g.fillStyle = '#6ee7a0';
+          g.font = '900 ' + (needHome ? 12 : 9) + 'px Arial, sans-serif';
+          g.textAlign = 'center'; g.textBaseline = 'middle';
+          g.fillText('H', hx, hy + 0.5);
+          g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+        }
       }
 
       /* ---------------- FPV rig overlay (nose / CCIP / markers) ---------------- */
@@ -5087,6 +5294,72 @@
         rigCtx.fillStyle = '#f87171'; rigCtx.fill();
         rigCtx.strokeStyle = 'rgba(0,0,0,.7)'; rigCtx.lineWidth = 1.2; rigCtx.stroke();
       }
+      /* Return-home guide pill (bomber, bay empty): projected onto the
+         pad when it's in frame, clamped to the frame edge with a
+         direction arrow when it isn't — including behind the drone,
+         in both the forward and down-looking cameras. */
+      function drawHomeMarker(W, H) {
+        if (state.mission !== 'BOMBER' || state.bombs > 0 || state.onPad ||
+            state.detonated || state.victory) return;
+        var hp = new THREE.Vector3(PAD.x, 2.2, PAD.z);
+        var dist = Math.hypot(drone.pos.x - PAD.x, drone.pos.z - PAD.z);
+        var marginX = 70, topY = 108, botY = Math.max(topY + 60, H - 186);
+        var cx = W / 2, midY = (topY + botY) / 2;
+        var to = hp.clone().sub(camera.position);
+        var me = camera.matrixWorld.elements;
+        var camRight = new THREE.Vector3(me[0], me[1], me[2]);
+        var camUp = new THREE.Vector3(me[4], me[5], me[6]);
+        var camFwd = new THREE.Vector3(-me[8], -me[9], -me[10]);
+        var px = null, py = null, arrow = null;
+        if (to.dot(camFwd) > 2) {
+          var sp = projectToScreen(hp);
+          if (sp) { px = sp.x; py = sp.y; }
+        }
+        if (px === null) {
+          var lx = to.dot(camRight), ly = to.dot(camUp);
+          var ll = Math.hypot(lx, ly);
+          var dxn = ll > 0.5 ? lx / ll : 0, dyn = ll > 0.5 ? -ly / ll : 1;
+          px = cx + dxn * Math.max(40, cx - marginX);
+          py = midY + dyn * Math.max(30, (botY - topY) / 2);
+          arrow = { x: dxn, y: dyn };
+        } else if (px < marginX || px > W - marginX || py < topY || py > botY) {
+          var ax = px - cx, ay = py - midY, al = Math.hypot(ax, ay) || 1;
+          arrow = { x: ax / al, y: ay / al };
+          px = THREE.MathUtils.clamp(px, marginX, W - marginX);
+          py = THREE.MathUtils.clamp(py, topY, botY);
+        }
+        var pulseA = REDUCED ? 0.95 : 0.72 + Math.sin(performance.now() / 240) * 0.28;
+        rigCtx.save();
+        rigCtx.translate(px, py);
+        if (arrow) {
+          rigCtx.save();
+          rigCtx.translate(arrow.x * 74, arrow.y * 30);
+          rigCtx.rotate(Math.atan2(arrow.y, arrow.x));
+          rigCtx.fillStyle = 'rgba(52,211,153,' + pulseA + ')';
+          rigCtx.beginPath();
+          rigCtx.moveTo(11, 0); rigCtx.lineTo(-6, -7); rigCtx.lineTo(-6, 7); rigCtx.closePath(); rigCtx.fill();
+          rigCtx.restore();
+        }
+        var pw = 128, ph = 36;
+        rigCtx.fillStyle = 'rgba(4,32,20,.88)';
+        rigCtx.strokeStyle = 'rgba(52,211,153,' + pulseA + ')';
+        rigCtx.lineWidth = 2;
+        rigCtx.beginPath();
+        if (rigCtx.roundRect) rigCtx.roundRect(-pw / 2, -ph / 2, pw, ph, 10);
+        else rigCtx.rect(-pw / 2, -ph / 2, pw, ph);
+        rigCtx.fill(); rigCtx.stroke();
+        /* little house glyph */
+        rigCtx.strokeStyle = '#6ee7a0'; rigCtx.lineWidth = 2.2; rigCtx.lineJoin = 'round';
+        rigCtx.beginPath();
+        rigCtx.moveTo(-52, 1); rigCtx.lineTo(-43, -9); rigCtx.lineTo(-34, 1);
+        rigCtx.moveTo(-49, -2); rigCtx.lineTo(-49, 9); rigCtx.lineTo(-37, 9); rigCtx.lineTo(-37, -2);
+        rigCtx.stroke();
+        rigCtx.fillStyle = '#ecfdf5';
+        rigCtx.font = 'bold 14px "Share Tech Mono", monospace';
+        rigCtx.textAlign = 'left'; rigCtx.textBaseline = 'middle';
+        rigCtx.fillText('HOME ' + Math.round(dist) + 'm', -28, 1);
+        rigCtx.restore();
+      }
       /* Warhead-overlay state: mount flex lag + seeded surface wear so
          scratches stay fixed to the warhead instead of flickering. */
       var rigFlexX = 0, rigFlexY = 0, rigWear = null;
@@ -5117,6 +5390,7 @@
             rigCtx.fillText(Math.round(d) + 'm', sp.x, sp.y - 10);
           }
         });
+        drawHomeMarker(W, H);
         if (state.mission === 'BOMBER') {
           if (state.bomberDown && state.showCcip && !state.bdaCam) {
             // ballistic CCIP simulation
@@ -5139,7 +5413,8 @@
                 rigCtx.moveTo(sp2.x, sp2.y + 9); rigCtx.lineTo(sp2.x, sp2.y + 26); rigCtx.stroke();
                 rigCtx.fillStyle = lock ? '#f87171' : '#a5f3fc';
                 rigCtx.font = 'bold 12px "Share Tech Mono", monospace'; rigCtx.textAlign = 'center';
-                rigCtx.fillText(lock ? 'CCIP LOCK // 可投彈' : 'CCIP · 彈藥 ' + state.bombs + '/' + state.maxBombs, sp2.x, sp2.y + 42);
+                rigCtx.fillText(state.bombs <= 0 ? '彈藥耗盡 · 回 HOME 補給'
+                  : lock ? 'CCIP LOCK // 可投彈' : 'CCIP · 彈藥 ' + state.bombs + '/' + state.maxBombs, sp2.x, sp2.y + 42);
               }
             }
           }
@@ -5513,7 +5788,19 @@
           }
           if (state.bdaT > 4.4) {
             if (state.victory) { if (!state.bannerVisible) showResultBanner(); }
-            else state.bdaCam = false;
+            else {
+              state.bdaCam = false;
+              if (state.mission === 'BOMBER' && state.bombs <= 0 && !state.detonated) {
+                /* Bay empty: flip to the forward camera and point the
+                   pilot home (radar H + HOME pill + beacon take over
+                   from here until touchdown on the pad). */
+                if (state.bomberDown) {
+                  state.bomberDown = false;
+                  $('btnCamView').textContent = '視角：前向飛行鏡';
+                }
+                flashFeed('彈藥耗盡 — 依 HOME 標記返航，落地補給再戰');
+              }
+            }
           }
           return;
         }
@@ -5633,7 +5920,9 @@
         buildWorld: buildWorld, terrainH: terrainH, spawnTargets: spawnTargets,
         flyingParts: flyingParts, pendingParts: pendingParts,
         tracers: tracers, fireTracer: fireTracer,
-        wreckParts: wreckParts, scene: scene, gp: gp, pollGamepad: pollGamepad };
+        wreckParts: wreckParts, scene: scene, gp: gp, pollGamepad: pollGamepad,
+        dropBomb: dropBomb, landAtHome: landAtHome, PAD: PAD,
+        homeBeacon: homeBeacon, homeRingPulse: homeRingPulse };
       animate();
       }, 10);
     });
