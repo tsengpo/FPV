@@ -784,6 +784,98 @@
       }
       var tankCamo = camoTex('#4a5638', '#333f27', '#5d6b45');
       var apcCamo = camoTex('#525f42', '#39432c', '#68755a');
+      /* Track-link texture: individual steel links with grouser bars,
+         centre guide teeth, worn bright edges, rust tint and caked mud
+         along the ground-contact edge. The track used to be a flat
+         near-black material on a solid box, so a live tank driving past
+         read as a hull with a black board hung on its side — the box
+         only "disappeared" after a kill because it was torn off in
+         segments. Real track is a loop of links: textured runs with
+         the road wheels visible in the open middle of the loop. */
+      var trackTex = canvasTex(512, 128, function (g) {
+        g.fillStyle = '#3a382f'; g.fillRect(0, 0, 512, 128);
+        for (var i = 0; i < 16; i++) {
+          var x = i * 32, tone = 74 + Math.random() * 26;
+          g.fillStyle = 'rgb(' + (tone | 0) + ',' + (tone * 0.97 | 0) + ',' + (tone * 0.82 | 0) + ')';
+          g.fillRect(x + 1.5, 4, 29, 120);
+          g.fillStyle = 'rgba(255,246,220,0.20)'; g.fillRect(x + 1.5, 4, 29, 3);      // worn top edge
+          g.fillStyle = 'rgba(0,0,0,0.45)'; g.fillRect(x + 1.5, 118, 29, 6);
+          g.fillStyle = 'rgba(24,22,18,0.85)'; g.fillRect(x, 0, 3, 128);              // link gap
+          g.fillStyle = 'rgba(30,28,22,0.55)'; g.fillRect(x + 4, 30, 24, 9);          // grouser shadow
+          g.fillStyle = 'rgba(190,180,150,0.35)'; g.fillRect(x + 4, 27, 24, 3);       // grouser crest
+          g.fillStyle = 'rgba(30,28,22,0.55)'; g.fillRect(x + 4, 90, 24, 9);
+          g.fillStyle = 'rgba(190,180,150,0.30)'; g.fillRect(x + 4, 87, 24, 3);
+          g.fillStyle = 'rgba(20,19,15,0.8)'; g.fillRect(x + 12, 52, 8, 24);          // guide tooth
+          g.fillStyle = 'rgba(150,142,118,0.5)'; g.fillRect(x + 12, 52, 8, 3);
+          g.fillStyle = 'rgba(122,84,50,0.28)';                                       // rust bloom
+          g.beginPath(); g.ellipse(x + 8 + Math.random() * 16, 14 + Math.random() * 100, 7, 12, 0.4, 0, 6.3); g.fill();
+        }
+        for (var m = 0; m < 900; m++) {                                               // caked mud / dust
+          var my = 128 - Math.pow(Math.random(), 1.8) * 74;
+          g.fillStyle = 'rgba(' + (96 + Math.random() * 40 | 0) + ',' + (82 + Math.random() * 30 | 0) + ',54,' + (0.25 + Math.random() * 0.5) + ')';
+          g.beginPath(); g.arc(Math.random() * 512, my, 1 + Math.random() * 4.5, 0, 6.3); g.fill();
+        }
+        for (var s2 = 0; s2 < 260; s2++) {
+          g.fillStyle = 'rgba(210,200,170,' + (Math.random() * 0.22) + ')';
+          g.fillRect(Math.random() * 512, Math.random() * 128, 2, 1.4);
+        }
+      }, 1, 1);
+      var trackTexShort = trackTex.clone();
+      trackTexShort.repeat.set(0.5, 1); trackTexShort.needsUpdate = true;
+      /* Road-wheel face: dished olive disc, rim ring, hub and bolts,
+         mud spatter — drawn once, mapped onto the cylinder caps so the
+         wheels read as wheels inside the track loop instead of dark
+         circles on a dark slab. */
+      function wheelFaceTex(base, rim) {
+        return canvasTex(128, 128, function (g) {
+          g.fillStyle = '#22231f'; g.fillRect(0, 0, 128, 128);
+          g.fillStyle = rim; g.beginPath(); g.arc(64, 64, 62, 0, 6.3); g.fill();
+          g.fillStyle = base; g.beginPath(); g.arc(64, 64, 54, 0, 6.3); g.fill();
+          g.strokeStyle = 'rgba(0,0,0,0.5)'; g.lineWidth = 3;
+          g.beginPath(); g.arc(64, 64, 45, 0, 6.3); g.stroke();
+          g.strokeStyle = 'rgba(255,248,225,0.16)'; g.lineWidth = 2;
+          g.beginPath(); g.arc(64, 64, 58, 0, 6.3); g.stroke();
+          for (var i = 0; i < 6; i++) {                                               // lightening holes
+            var a = i / 6 * 6.283 + 0.4;
+            g.fillStyle = 'rgba(16,17,13,0.9)';
+            g.beginPath(); g.arc(64 + Math.cos(a) * 33, 64 + Math.sin(a) * 33, 8.5, 0, 6.3); g.fill();
+            g.strokeStyle = 'rgba(255,248,225,0.14)'; g.lineWidth = 1.6;
+            g.beginPath(); g.arc(64 + Math.cos(a) * 33, 64 + Math.sin(a) * 33, 8.5, 3.4, 5.6); g.stroke();
+          }
+          g.fillStyle = rim; g.beginPath(); g.arc(64, 64, 19, 0, 6.3); g.fill();
+          g.fillStyle = base; g.beginPath(); g.arc(64, 64, 14, 0, 6.3); g.fill();
+          for (var b = 0; b < 6; b++) {
+            var ba = b / 6 * 6.283;
+            g.fillStyle = 'rgba(28,28,24,0.95)';
+            g.beginPath(); g.arc(64 + Math.cos(ba) * 10.5, 64 + Math.sin(ba) * 10.5, 2.6, 0, 6.3); g.fill();
+          }
+          g.fillStyle = 'rgba(20,20,16,0.9)'; g.beginPath(); g.arc(64, 64, 4.5, 0, 6.3); g.fill();
+          for (var m2 = 0; m2 < 240; m2++) {
+            var ma = Math.random() * 6.283, mr = 26 + Math.random() * 36;
+            g.fillStyle = 'rgba(104,88,56,' + (0.15 + Math.random() * 0.4) + ')';
+            g.beginPath(); g.arc(64 + Math.cos(ma) * mr, 64 + Math.sin(ma) * mr, 0.8 + Math.random() * 2.6, 0, 6.3); g.fill();
+          }
+        });
+      }
+      var tankWheelTex = wheelFaceTex('#4c5540', '#39412f');
+      var apcWheelTex = wheelFaceTex('#55634a', '#414c38');
+      /* Tyre tread for the wheeled APC, wrapped around the cylinder. */
+      var tyreTex = canvasTex(256, 64, function (g) {
+        g.fillStyle = '#26272a'; g.fillRect(0, 0, 256, 64);
+        for (var i = 0; i < 16; i++) {
+          var x = i * 16;
+          g.fillStyle = '#33353a';
+          g.beginPath();
+          g.moveTo(x + 2, 6); g.lineTo(x + 11, 6); g.lineTo(x + 14, 30); g.lineTo(x + 5, 30); g.closePath(); g.fill();
+          g.beginPath();
+          g.moveTo(x + 5, 34); g.lineTo(x + 14, 34); g.lineTo(x + 11, 58); g.lineTo(x + 2, 58); g.closePath(); g.fill();
+          g.fillStyle = 'rgba(0,0,0,0.6)'; g.fillRect(x, 0, 2.5, 64);
+        }
+        for (var m3 = 0; m3 < 420; m3++) {
+          g.fillStyle = 'rgba(110,94,60,' + (Math.random() * 0.4) + ')';
+          g.fillRect(Math.random() * 256, Math.random() * 64, 2, 2);
+        }
+      }, 2, 1);
       var softDot = canvasTex(128, 128, function (g) {
         var gr = g.createRadialGradient(64, 64, 2, 64, 64, 62);
         gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.55, 'rgba(255,255,255,.45)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
@@ -1200,15 +1292,63 @@
           var prop = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.012, 0.07), propM);
           prop.position.set(p[0], 0.1, p[1]); droneGroup.add(prop); props.push(prop);
         });
-        // PG-7V style warhead on a nose boom (kamikaze payload)
-        var boom = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.55, 6), frameM);
-        boom.rotation.x = Math.PI / 2; boom.position.set(0, -0.02, 0.52); droneGroup.add(boom);
-        var whM = new THREE.MeshStandardMaterial({ color: 0x5a6146, roughness: 0.45, metalness: 0.35 });
-        var wh = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.105, 0.42, 10), whM);
-        wh.rotation.x = Math.PI / 2; wh.position.set(0, -0.02, 0.95); droneGroup.add(wh);
-        var tip = new THREE.Mesh(new THREE.ConeGeometry(0.085, 0.22, 10), whM);
-        tip.rotation.x = Math.PI / 2; tip.position.set(0, -0.02, 1.27); droneGroup.add(tip);
-        droneGroup.userData.warhead = [boom, wh, tip];
+        /* PG-7V warhead slung under the frame, nose forward (-Z, the
+           way the drone actually flies — it used to point out the
+           tail). Lathe-turned ogive profile instead of a clean cone on
+           a cylinder: motor tube, swelling body, long tapering nose,
+           piezo fuze cap, held on with tape wraps and zip ties the way
+           improvised FPV payloads really are, whisker trigger wires
+           splayed ahead of the tip. */
+        var whGroup = new THREE.Group();
+        var whM = new THREE.MeshStandardMaterial({ color: 0x565e3e, roughness: 0.52, metalness: 0.28 });
+        var profile = [[0.001, 0], [0.027, 0.005], [0.027, 0.17], [0.034, 0.24], [0.048, 0.34],
+          [0.058, 0.44], [0.058, 0.58], [0.052, 0.68], [0.04, 0.78], [0.026, 0.86],
+          [0.015, 0.91], [0.013, 0.945], [0.004, 0.965]].map(function (p) { return new THREE.Vector2(p[0], p[1]); });
+        var whGeo = new THREE.LatheGeometry(profile, 20);
+        whGeo.rotateX(-Math.PI / 2);   // +Y profile axis -> -Z nose
+        var wh = new THREE.Mesh(whGeo, whM);
+        wh.position.set(0, -0.11, 0.12); wh.castShadow = true; whGroup.add(wh);
+        var fuzeM = new THREE.MeshStandardMaterial({ color: 0x8a8d84, roughness: 0.35, metalness: 0.85 });
+        var fuze = new THREE.Mesh(new THREE.CylinderGeometry(0.0145, 0.016, 0.05, 10), fuzeM);
+        fuze.rotation.x = Math.PI / 2; fuze.position.set(0, -0.11, -0.815); whGroup.add(fuze);
+        var ringM = new THREE.MeshStandardMaterial({ color: 0x3d4430, roughness: 0.6, metalness: 0.3 });
+        [[0.0595, -0.32], [0.0535, -0.56]].forEach(function (rr) {   // painted seam rings
+          var ring = new THREE.Mesh(new THREE.CylinderGeometry(rr[0], rr[0], 0.018, 20), ringM);
+          ring.rotation.x = Math.PI / 2; ring.position.set(0, -0.11, rr[1]); whGroup.add(ring);
+        });
+        var tapeM = new THREE.MeshStandardMaterial({ color: 0x3a3d38, roughness: 0.85, metalness: 0.05 });
+        [-0.06, -0.42].forEach(function (tz) {                        // tape wraps up to the frame plate
+          var band = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.062, 0.075, 20, 1, true), tapeM);
+          band.rotation.x = Math.PI / 2; band.position.set(0, -0.11, tz); whGroup.add(band);
+          var strap = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.13, 0.075), tapeM);
+          strap.position.set(0, -0.015, tz); whGroup.add(strap);
+        });
+        [-0.24, 0.06].forEach(function (tz) {                         // zip ties
+          var tie = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.006, 6, 24),
+            new THREE.MeshStandardMaterial({ color: 0x17181a, roughness: 0.6 }));
+          tie.position.set(0, -0.11, tz); whGroup.add(tie);
+        });
+        var copperM = new THREE.MeshStandardMaterial({ color: 0xb87333, roughness: 0.32, metalness: 0.9 });
+        [-1, 1].forEach(function (sd) {                               // whisker trigger wires
+          var pts = [new THREE.Vector3(sd * 0.018, -0.105, -0.79),
+                     new THREE.Vector3(sd * 0.07, -0.085, -1.02),
+                     new THREE.Vector3(sd * 0.135, -0.045, -1.24),
+                     new THREE.Vector3(sd * (sd < 0 ? 0.185 : 0.165), -0.01, -1.42)];
+          var wire = new THREE.Mesh(
+            new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 20, 0.0042, 5), copperM);
+          whGroup.add(wire);
+        });
+        [[0x7a2020, 0.03], [0x1c1c1e, -0.03]].forEach(function (ld) { // detonator leads to the frame
+          var pts2 = [new THREE.Vector3(ld[1], -0.09, 0.02),
+                      new THREE.Vector3(ld[1] * 2.2, -0.02, 0.1),
+                      new THREE.Vector3(ld[1] * 1.4, 0.045, 0.16)];
+          var lead = new THREE.Mesh(
+            new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts2), 12, 0.005, 5),
+            new THREE.MeshStandardMaterial({ color: ld[0], roughness: 0.7 }));
+          whGroup.add(lead);
+        });
+        droneGroup.add(whGroup);
+        droneGroup.userData.warhead = [whGroup];
         scene.add(droneGroup);
       })();
 
@@ -1228,37 +1368,51 @@
         var g = new THREE.Group();
         var hullM = new THREE.MeshStandardMaterial({ map: tankCamo, roughness: 0.62, metalness: 0.28 });
         var darkM = new THREE.MeshStandardMaterial({ color: 0x1b1e1a, roughness: 0.85, metalness: 0.3 });
-        var trackM = new THREE.MeshStandardMaterial({ color: 0x2c2e29, roughness: 0.9, metalness: 0.35 });
-        var trackG = new THREE.BoxGeometry(0.55, 1.05, 1.75);
+        var trackM = new THREE.MeshStandardMaterial({ map: trackTex, bumpMap: trackTex, bumpScale: 0.6, roughness: 0.82, metalness: 0.45 });
+        var trackMShort = new THREE.MeshStandardMaterial({ map: trackTexShort, bumpMap: trackTexShort, bumpScale: 0.6, roughness: 0.82, metalness: 0.45 });
+        var wheelSideM = new THREE.MeshStandardMaterial({ color: 0x2e2f28, roughness: 0.9, metalness: 0.3 });
+        var wheelFaceM = new THREE.MeshStandardMaterial({ map: tankWheelTex, roughness: 0.72, metalness: 0.3 });
+        var shadowM = new THREE.MeshStandardMaterial({ color: 0x272a21, roughness: 0.95, metalness: 0.15 });
         var tankWheels = [], tankPanels = [], tankDrums = [], tankTracks = [];
         [-1.28, 1.28].forEach(function (ox) {
-          /* Track band in four segments per side, end segments angled
-             up where the track wraps the sprocket/idler. It used to be
-             one 7.3 m box that was never registered as an ejectable
-             part, so after a kill — wheels, skirts and turret blown
-             off — the intact black slab stayed beside the hull and
-             read as a stray attachment, not a track. Segmented, the
-             blast tears most of it off like everything else. */
-          for (var tI = 0; tI < 4; tI++) {
-            var tr = shadowed(new THREE.Mesh(trackG, trackM));
-            var tz = -2.74 + tI * 1.83;
-            tr.position.set(ox, (tI === 0 || tI === 3) ? 0.65 : 0.55, tz);
-            if (tI === 0) tr.rotation.x = 0.14;
-            if (tI === 3) tr.rotation.x = -0.14;
+          /* The track is a LOOP, not a solid band: bottom run on the
+             ground, top return run under the skirt, angled wraps around
+             the idler (front) and sprocket (rear), and the middle left
+             OPEN so the road wheels show inside it, the way a real
+             tank's running gear reads from the side. The old solid
+             1.05 m tall box filled the whole loop, so a live tank
+             driving past looked like a hull with a black board bolted
+             on — and the board only vanished after a kill because the
+             blast tore its segments off. Every run is still a separate
+             ejectable segment, so a kill shreds the loop the same way. */
+          var plate = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.98, 6.7), shadowM);
+          plate.position.set(ox > 0 ? 1.4 : -1.4, 0.55, 0); g.add(plate);
+          function trackRun(len, y, z, rotX, mat) {
+            var tr = shadowed(new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.21, len), mat || trackM));
+            tr.position.set(ox, y, z); tr.rotation.x = rotX || 0;
+            tr.userData.restY = 0.14;
             g.add(tr); tankTracks.push(tr);
           }
-          for (var wI = 0; wI < 6; wI++) {
-            /* Road wheels protrude past the track band so they read as
-               separate parts — and can be blown off individually. */
+          [-2.35, 0, 2.35].forEach(function (z) { trackRun(2.36, 0.115, z, 0); });        // bottom run
+          [-2.15, 0, 2.15].forEach(function (z) { trackRun(2.16, 0.97, z, 0); });         // top return run
+          trackRun(1.12, 0.54, 3.26, 1.02, trackMShort);                                  // front wrap (idler)
+          trackRun(1.12, 0.54, -3.26, -1.02, trackMShort);                                // rear wrap (sprocket)
+          function roadWheel(r, y, z, wdt) {
             var wheel = new THREE.Group();
-            var tyre = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.36, 12), darkM);
-            tyre.rotation.z = Math.PI / 2; wheel.add(tyre);
-            var hub = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.42, 10), hullM);
+            var disc = new THREE.Mesh(new THREE.CylinderGeometry(r, r, wdt, 18),
+              [wheelSideM, wheelFaceM, wheelFaceM]);
+            disc.rotation.z = Math.PI / 2; wheel.add(disc);
+            var hub = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.3, r * 0.3, wdt + 0.07, 10), darkM);
             hub.rotation.z = Math.PI / 2; wheel.add(hub);
-            wheel.position.set(ox * 1.18, 0.42, -2.9 + wI * 1.16);
+            wheel.position.set(ox * 1.02, y, z);
+            wheel.userData.r = r; wheel.userData.restY = r;
             wheel.traverse(function (m) { m.castShadow = true; });
             g.add(wheel); tankWheels.push(wheel);
           }
+          for (var wI = 0; wI < 6; wI++) roadWheel(0.42, 0.42, -2.9 + wI * 1.16, 0.34);
+          roadWheel(0.35, 0.56, 3.22, 0.3);                                               // idler
+          roadWheel(0.34, 0.56, -3.22, 0.3);                                              // drive sprocket
+          [-2.0, 0, 2.0].forEach(function (z) { roadWheel(0.15, 0.82, z, 0.2); });        // return rollers
         });
         var hull = shadowed(new THREE.Mesh(new THREE.BoxGeometry(2.75, 1.0, 7.0), hullM)); hull.position.y = 1.25; g.add(hull);
         var glacis = shadowed(new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.28, 2.1), hullM));
@@ -1324,15 +1478,23 @@
         gun.rotation.x = Math.PI / 2; gun.position.set(0, 0.08, 1.5); turG.add(gun);
         g.add(turG);
         g.userData.turret = turG;
-        var wg = new THREE.CylinderGeometry(0.55, 0.55, 0.45, 14);
-        var hg = new THREE.CylinderGeometry(0.24, 0.24, 0.52, 10);
+        var wg = new THREE.CylinderGeometry(0.55, 0.55, 0.45, 20);
+        var hg = new THREE.CylinderGeometry(0.17, 0.17, 0.54, 10);
+        var tyreM = new THREE.MeshStandardMaterial({ map: tyreTex, roughness: 0.95 });
+        var apcFaceM = new THREE.MeshStandardMaterial({ map: apcWheelTex, roughness: 0.7, metalness: 0.3 });
+        var archM = new THREE.MeshStandardMaterial({ color: 0x23261e, roughness: 0.95 });
         var wheels = [];
         [-2.2, -0.75, 0.75, 2.2].forEach(function (oz) {
-          [-1.35, 1.35].forEach(function (ox) {
+          [-1.42, 1.42].forEach(function (ox) {
+            /* Dark wheel-arch backing so the tyre reads against shadow,
+               not against the camo hull side it used to overlap. */
+            var arch = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.24, 1.3), archM);
+            arch.position.set(ox > 0 ? 1.38 : -1.38, 0.62, oz); g.add(arch);
             var w = new THREE.Group();
-            var tyre2 = new THREE.Mesh(wg, wheelM); tyre2.rotation.z = Math.PI / 2; w.add(tyre2);
-            var hub2 = new THREE.Mesh(hg, bodyM); hub2.rotation.z = Math.PI / 2; w.add(hub2);
+            var tyre2 = new THREE.Mesh(wg, [tyreM, apcFaceM, apcFaceM]); tyre2.rotation.z = Math.PI / 2; w.add(tyre2);
+            var hub2 = new THREE.Mesh(hg, wheelM); hub2.rotation.z = Math.PI / 2; w.add(hub2);
             w.position.set(ox, 0.55, oz);
+            w.userData.r = 0.55; w.userData.restY = 0.55;
             w.traverse(function (m) { m.castShadow = true; });
             g.add(w);
             wheels.push(w);
@@ -1926,14 +2088,20 @@
 
       /* ---- wreck transformation ---- */
       function charMesh(root, factor) {
+        function charOne(mt) {
+          var c = mt.clone();
+          if (c.color) c.color.multiplyScalar(factor);
+          if ('roughness' in c) c.roughness = 1;
+          if ('metalness' in c) c.metalness = 0.08;
+          if (c.emissive) c.emissive.setHex(0x000000);
+          if ('envMapIntensity' in c) c.envMapIntensity = 0.22;
+          return c;
+        }
         root.traverse(function (m) {
           if (!m.isMesh) return;
-          m.material = m.material.clone();
-          if (m.material.color) m.material.color.multiplyScalar(factor);
-          if ('roughness' in m.material) m.material.roughness = 1;
-          if ('metalness' in m.material) m.material.metalness = 0.08;
-          if (m.material.emissive) m.material.emissive.setHex(0x000000);
-          if ('envMapIntensity' in m.material) m.material.envMapIntensity = 0.22;
+          /* Wheel discs carry a material array (tread side + textured
+             faces); cloning the array itself would throw on a kill. */
+          m.material = Array.isArray(m.material) ? m.material.map(charOne) : charOne(m.material);
         });
       }
       var pendingParts = [], wreckAnims = [];
@@ -1969,7 +2137,7 @@
           var restRot = opts.roll
             ? { x: 0, y: Math.atan2(vx, vz), z: 0 }
             : { x: (Math.random() - 0.5) * 1.4, y: Math.random() * 6.283, z: (Math.random() - 0.5) * 1.4 };
-          tossPart(part, vx, vy, vz, restY, restRot, opts.dust || 0.8,
+          tossPart(part, vx, vy, vz, part.userData.restY != null ? part.userData.restY : restY, restRot, opts.dust || 0.8,
             { trail: opts.trail || null, roll: !!opts.roll, axleSpin: !!opts.roll,
               spin: opts.spin || 1.25 });
         }
@@ -2068,7 +2236,7 @@
         if (t.type === 'TANK') {
           /* Phase 1, on impact: road wheels, skirt/ERA panels and a
              fuel drum are blown clear, the hull jumps and rolls. */
-          ejectParts(t, t.mesh.userData.wheels, 3 + (Math.random() * 3 | 0), 7.5, 6.5, 0.42,
+          ejectParts(t, t.mesh.userData.wheels, 6 + (Math.random() * 4 | 0), 7.5, 6.5, 0.42,
             { roll: true, dust: 0.7 });
           ejectParts(t, t.mesh.userData.panels, 4 + (Math.random() * 4 | 0), 9, 7.5, 0.16,
             { trail: 'fire', dust: 0.6, spin: 1.6 });
@@ -2077,7 +2245,7 @@
           /* Track segments tear off too — heavy, so they fly lower
              and land with a bigger dust burst. A few stubs stay on
              the hull as shredded track, never the whole band. */
-          ejectParts(t, t.mesh.userData.tracks, 3 + (Math.random() * 2 | 0), 6.5, 6, 0.3,
+          ejectParts(t, t.mesh.userData.tracks, 5 + (Math.random() * 3 | 0), 6.5, 6, 0.3,
             { trail: 'fire', dust: 1.1, spin: 1.1 });
           for (i = 0; i < 2; i++) {   // extra charred debris
             var ta = Math.random() * 6.283;
@@ -2100,11 +2268,11 @@
           pendingParts.push({ t: 0.5 + Math.random() * 0.35, fn: function () {
             spawnExplosion(new THREE.Vector3(t.pos.x, baseY + 2.1, t.pos.z), true, 'TANK');
             fireCookoff({ x: t.pos.x, y: baseY + 2.2, z: t.pos.z, scale: 1.7, jet: true });
-            ejectParts(t, t.mesh.userData.wheels, 2 + (Math.random() * 3 | 0), 9, 8, 0.42,
+            ejectParts(t, t.mesh.userData.wheels, 5 + (Math.random() * 4 | 0), 9, 8, 0.42,
               { roll: true, trail: 'fire', dust: 0.7 });
             ejectParts(t, t.mesh.userData.panels, 3 + (Math.random() * 3 | 0), 11, 9, 0.16,
               { trail: 'fire', dust: 0.6, spin: 1.7 });
-            ejectParts(t, t.mesh.userData.tracks, 2 + (Math.random() * 2 | 0), 8, 7.5, 0.3,
+            ejectParts(t, t.mesh.userData.tracks, 4 + (Math.random() * 3 | 0), 8, 7.5, 0.3,
               { trail: 'fire', dust: 1.1, spin: 1.15 });
             if (turret && turret.parent) {
               var side = Math.random() < 0.5 ? -1 : 1;
@@ -2807,6 +2975,16 @@
               t.heading += dt * 1.1;
             }
             t.mesh.rotation.y = t.heading;
+            /* Wheels actually roll and the hull rides its suspension —
+               a live vehicle used to glide with frozen wheels, which
+               made the dark running gear look even more like a board
+               sliding along the ground. */
+            var vw = t.mesh.userData.wheels || [];
+            for (var wi = 0; wi < vw.length; wi++) {
+              vw[wi].rotation.x += t.speed * dt / (vw[wi].userData.r || 0.5);
+            }
+            t.mesh.rotation.x = Math.sin(tNow * 2.6 + t.phase * 3) * 0.006;
+            t.mesh.rotation.z = Math.sin(tNow * 2.1 + t.phase * 5) * 0.008;
             // Tank turret tracks the drone when close
             if (t.type === 'TANK' && state.inField && !state.onPad) {
               var dx = drone.pos.x - mx, dz = drone.pos.z - mz;
@@ -3466,6 +3644,9 @@
         rigCtx.fillStyle = '#f87171'; rigCtx.fill();
         rigCtx.strokeStyle = 'rgba(0,0,0,.7)'; rigCtx.lineWidth = 1.2; rigCtx.stroke();
       }
+      /* Warhead-overlay state: mount flex lag + seeded surface wear so
+         scratches stay fixed to the warhead instead of flickering. */
+      var rigFlexX = 0, rigFlexY = 0, rigWear = null;
       function drawRig() {
         var W = rigCanvas.width, H = rigCanvas.height;
         rigCtx.clearRect(0, 0, W, H);
@@ -3521,41 +3702,226 @@
           }
           return;
         }
-        // kamikaze nose rig
-        if (state.payloadView === 'CLEAN' || state.detonated) return;
-        var tipX = cx, tipY = H * 0.80;
-        // whisker trigger wires
-        rigCtx.strokeStyle = 'rgba(216,178,110,.95)'; rigCtx.lineWidth = Math.max(2, W / 640);
-        rigCtx.beginPath();
-        rigCtx.moveTo(tipX, tipY);
-        rigCtx.quadraticCurveTo(tipX - W * 0.05, tipY - H * 0.10, tipX - W * 0.085, tipY - H * 0.155);
-        rigCtx.moveTo(tipX, tipY);
-        rigCtx.quadraticCurveTo(tipX + W * 0.05, tipY - H * 0.10, tipX + W * 0.085, tipY - H * 0.155);
-        rigCtx.stroke();
-        if (state.payloadView === 'WIRES') return;
-        // PG-7V warhead silhouette
-        var bw = W * 0.055, bh = H * 0.20;
-        var grd = rigCtx.createLinearGradient(tipX - bw, 0, tipX + bw, 0);
-        grd.addColorStop(0, '#20241a'); grd.addColorStop(0.35, '#79805e'); grd.addColorStop(0.55, '#a8ad8d'); grd.addColorStop(1, '#23261c');
-        rigCtx.fillStyle = grd;
-        rigCtx.beginPath();
-        rigCtx.moveTo(tipX, tipY);
-        rigCtx.lineTo(tipX + bw * 0.30, tipY + bh * 0.16);
-        rigCtx.lineTo(tipX + bw * 0.52, tipY + bh * 0.30);
-        rigCtx.lineTo(tipX + bw * 0.52, tipY + bh * 0.78);
-        rigCtx.lineTo(tipX + bw * 0.95, tipY + bh * 1.05);
-        rigCtx.lineTo(tipX + bw * 0.30, tipY + bh * 1.05);
-        rigCtx.lineTo(tipX - bw * 0.30, tipY + bh * 1.05);
-        rigCtx.lineTo(tipX - bw * 0.95, tipY + bh * 1.05);
-        rigCtx.lineTo(tipX - bw * 0.52, tipY + bh * 0.78);
-        rigCtx.lineTo(tipX - bw * 0.52, tipY + bh * 0.30);
-        rigCtx.lineTo(tipX - bw * 0.30, tipY + bh * 0.16);
-        rigCtx.closePath(); rigCtx.fill();
-        rigCtx.strokeStyle = 'rgba(0,0,0,.55)'; rigCtx.lineWidth = 1.5; rigCtx.stroke();
-        rigCtx.fillStyle = 'rgba(255,214,120,.9)';
-        rigCtx.font = 'bold ' + Math.max(10, W * 0.011) + 'px "Share Tech Mono", monospace';
-        rigCtx.textAlign = 'center';
-        rigCtx.fillText('PG-7V', tipX, tipY + bh * 0.62);
+        /* Kamikaze nose rig, drawn the way it actually looks in FPV
+           footage: the warhead is rigidly strapped under the camera,
+           so it sits low in the frame, foreshortened — narrow piezo
+           fuze at the tip, ogive swelling toward the bottom edge and
+           cropped by it — with tape wraps, worn stencil markings and
+           scratches, micro-vibration from the motors and a slight
+           flex lag in manoeuvres. The copper whisker wires are bent,
+           asymmetric and flutter in the airflow; they are not the
+           perfect symmetric arcs of an icon. The analog-noise layer
+           sits above this canvas, so grain falls over the warhead
+           exactly as it does over the rest of the picture. */
+        if (state.payloadView !== 'CLEAN' && !state.detonated) {
+          var nowS2 = performance.now() / 1000;
+          var spd = drone.vel.length();
+          var vibA = state.onPad ? 0 : Math.min(2.0, 0.6 + state.throttle * 1.3);
+          var jx = (Math.sin(nowS2 * 87) + Math.sin(nowS2 * 61 + 1.7)) * 0.5 * vibA;
+          var jy = (Math.cos(nowS2 * 79) + Math.sin(nowS2 * 53)) * 0.5 * vibA;
+          rigFlexX += (THREE.MathUtils.clamp(drone.angVel.z * 6, -7, 7) - rigFlexX) * 0.08;
+          rigFlexY += (THREE.MathUtils.clamp(drone.angVel.x * 5, -6, 6) - rigFlexY) * 0.08;
+          var u = Math.min(W, H);
+          var full = state.payloadView === 'FULL';
+          var halfW = u * 0.118;
+          var tipY = full ? H - u * 0.355 : H * 0.995;
+          var bodyH = H - tipY + u * 0.07;
+          var wireLen = Math.min(u * 0.46, H * 0.36);
+          var splay = u * 0.305;
+          var flutter = state.onPad ? 0.35 : Math.min(5, 0.9 + spd * 0.15);
+          if (!rigWear) {
+            rigWear = [];
+            var seed = 1234567;
+            var rnd = function () { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+            for (var wi2 = 0; wi2 < 130; wi2++) {
+              rigWear.push({ x: rnd() * 2 - 1, t: rnd(), l: 1 + rnd() * 5, a: 0.08 + rnd() * 0.3, lite: rnd() > 0.45 });
+            }
+          }
+          rigCtx.save();
+          rigCtx.translate(cx + jx + rigFlexX, tipY + jy + rigFlexY);
+          rigCtx.rotate(rigFlexX * 0.0016);
+          rigCtx.lineCap = 'round'; rigCtx.lineJoin = 'round';
+          /* --- whisker trigger wires (drawn first; bases tuck under
+                 the fuze / tape) --- */
+          function drawWire(side, ax, ay, ex, ey, kink, phase) {
+            var pts = [], N = 8, i3, t3;
+            var cpx = ax + (ex - ax) * 0.42 + side * u * 0.012;
+            var cpy = ay + (ey - ay) * 0.55;
+            for (i3 = 0; i3 <= N; i3++) {
+              t3 = i3 / N;
+              var qx = (1 - t3) * (1 - t3) * ax + 2 * (1 - t3) * t3 * cpx + t3 * t3 * ex;
+              var qy = (1 - t3) * (1 - t3) * ay + 2 * (1 - t3) * t3 * cpy + t3 * t3 * ey;
+              var kinkK = Math.exp(-Math.pow((t3 - 0.68) / 0.13, 2)) * kink;
+              var fl = Math.sin(nowS2 * (24 + spd * 0.85) + phase + t3 * 3.1) * flutter * t3 * t3;
+              pts.push([qx + side * kinkK + fl, qy + kinkK * 0.35 + fl * 0.4]);
+            }
+            var baseW = Math.max(2.1, u * 0.0072);
+            var passes = [
+              { w: baseW + 1.7, col: 'rgba(28,17,8,0.55)', dx: 0.8, dy: 1.1 },
+              { w: baseW, col: '#b97a3e', dx: 0, dy: 0 },
+              { w: baseW * 0.38, col: 'rgba(255,214,155,0.9)', dx: -0.55, dy: -0.55 }
+            ];
+            passes.forEach(function (ps) {
+              rigCtx.strokeStyle = ps.col; rigCtx.lineWidth = ps.w;
+              rigCtx.beginPath();
+              pts.forEach(function (p, pi) {
+                if (pi === 0) rigCtx.moveTo(p[0] + ps.dx, p[1] + ps.dy);
+                else rigCtx.lineTo(p[0] + ps.dx, p[1] + ps.dy);
+              });
+              rigCtx.stroke();
+            });
+            rigCtx.fillStyle = 'rgba(255,226,175,0.95)';
+            rigCtx.beginPath(); rigCtx.arc(pts[N][0], pts[N][1], baseW * 0.42, 0, 6.3); rigCtx.fill();
+          }
+          if (full) {
+            drawWire(-1, -halfW * 0.14, bodyH * 0.045, -splay * 1.07, -wireLen * 1.03, u * 0.016, 0);
+            drawWire(1, halfW * 0.14, bodyH * 0.045, splay * 0.93, -wireLen * 0.95, u * 0.03, 2.4);
+          } else {
+            drawWire(-1, -u * 0.033, 0, -splay * 1.07, -wireLen - H * 0.09, u * 0.016, 0);
+            drawWire(1, u * 0.033, 0, splay * 0.93, -wireLen * 0.95 - H * 0.09, u * 0.03, 2.4);
+          }
+          if (full) {
+            /* --- warhead body: foreshortened ogive profile --- */
+            var prof = [[0, 0.10], [0.10, 0.30], [0.28, 0.55], [0.48, 0.78], [0.68, 0.93], [0.85, 1.0], [1.08, 1.045]];
+            function halfAt(t) {
+              for (var i4 = 1; i4 < prof.length; i4++) {
+                if (t <= prof[i4][0]) {
+                  var f = (t - prof[i4 - 1][0]) / (prof[i4][0] - prof[i4 - 1][0]);
+                  f = f * f * (3 - 2 * f);
+                  return halfW * (prof[i4 - 1][1] + (prof[i4][1] - prof[i4 - 1][1]) * f);
+                }
+              }
+              return halfW * 1.045;
+            }
+            function bodyPath() {
+              rigCtx.beginPath();
+              prof.forEach(function (p, pi) {
+                var px = halfAt(p[0]), py = p[0] * bodyH;
+                if (pi === 0) rigCtx.moveTo(px, py); else rigCtx.lineTo(px, py);
+              });
+              for (var i5 = prof.length - 1; i5 >= 0; i5--) {
+                rigCtx.lineTo(-halfAt(prof[i5][0]) * 0.965, prof[i5][0] * bodyH);
+              }
+              rigCtx.closePath();
+            }
+            var grd = rigCtx.createLinearGradient(-halfW, 0, halfW, 0);
+            grd.addColorStop(0, '#171a10'); grd.addColorStop(0.2, '#41482f');
+            grd.addColorStop(0.42, '#767d59'); grd.addColorStop(0.53, '#99a07b');
+            grd.addColorStop(0.68, '#596047'); grd.addColorStop(0.88, '#2c3021');
+            grd.addColorStop(1, '#14160e');
+            bodyPath(); rigCtx.fillStyle = grd; rigCtx.fill();
+            rigCtx.save(); bodyPath(); rigCtx.clip();
+            var shade = rigCtx.createLinearGradient(0, 0, 0, bodyH);
+            shade.addColorStop(0, 'rgba(255,246,220,0.10)');
+            shade.addColorStop(0.45, 'rgba(0,0,0,0)');
+            shade.addColorStop(1, 'rgba(0,0,0,0.58)');
+            rigCtx.fillStyle = shade; rigCtx.fillRect(-halfW * 1.1, 0, halfW * 2.2, bodyH * 1.1);
+            /* specular streak down the sun side */
+            var spec = rigCtx.createLinearGradient(-halfW * 0.55, 0, halfW * 0.25, 0);
+            spec.addColorStop(0, 'rgba(255,244,210,0)');
+            spec.addColorStop(0.55, 'rgba(255,244,210,0.20)');
+            spec.addColorStop(1, 'rgba(255,244,210,0)');
+            rigCtx.fillStyle = spec; rigCtx.fillRect(-halfW * 0.55, 0, halfW * 0.8, bodyH * 1.1);
+            /* faded ochre band + seam rings */
+            rigCtx.fillStyle = 'rgba(154,116,52,0.5)';
+            rigCtx.fillRect(-halfW, bodyH * 0.175, halfW * 2, bodyH * 0.035);
+            [0.30, 0.52].forEach(function (rt) {
+              rigCtx.strokeStyle = 'rgba(12,13,8,0.55)'; rigCtx.lineWidth = Math.max(1.2, u * 0.004);
+              rigCtx.beginPath();
+              rigCtx.moveTo(-halfAt(rt), rt * bodyH);
+              rigCtx.quadraticCurveTo(0, rt * bodyH + bodyH * 0.018, halfAt(rt), rt * bodyH);
+              rigCtx.stroke();
+              rigCtx.strokeStyle = 'rgba(255,248,225,0.16)';
+              rigCtx.beginPath();
+              rigCtx.moveTo(-halfAt(rt), rt * bodyH + 2.2);
+              rigCtx.quadraticCurveTo(0, rt * bodyH + bodyH * 0.018 + 2.2, halfAt(rt), rt * bodyH + 2.2);
+              rigCtx.stroke();
+            });
+            /* worn stencil markings along the body */
+            rigCtx.save();
+            rigCtx.translate(halfW * 0.16, bodyH * 0.44);
+            rigCtx.rotate(-Math.PI / 2); rigCtx.scale(1, 0.7);
+            rigCtx.font = 'bold ' + Math.max(9, u * 0.034) + 'px "Share Tech Mono", monospace';
+            rigCtx.textAlign = 'center';
+            rigCtx.fillStyle = 'rgba(228,224,202,0.36)';
+            rigCtx.fillText('ПГ-7ВЛ · 92', 0, 0);
+            rigCtx.restore();
+            /* scratches, chips and dirt fixed to the surface */
+            rigWear.forEach(function (s3) {
+              var hw = halfAt(s3.t);
+              if (Math.abs(s3.x) * halfW > hw * 0.94) return;
+              rigCtx.fillStyle = s3.lite
+                ? 'rgba(214,208,182,' + s3.a + ')'
+                : 'rgba(18,17,11,' + (s3.a + 0.08) + ')';
+              rigCtx.fillRect(s3.x * halfW, s3.t * bodyH, s3.l, Math.max(1, s3.l * 0.4));
+            });
+            rigCtx.fillStyle = 'rgba(96,74,44,0.35)';
+            [[-0.2, 0.06, 0.3], [0.24, 0.12, 0.22], [-0.34, 0.2, 0.18]].forEach(function (db) {
+              rigCtx.beginPath();
+              rigCtx.ellipse(db[0] * halfW, db[1] * bodyH, db[2] * halfW, db[2] * halfW * 0.55, 0.4, 0, 6.3);
+              rigCtx.fill();
+            });
+            /* tape wraps: cloth tape over the body, black electrical
+               tape lower down, edges slightly diagonal with wrinkles */
+            function tapeBand(t0, t1, col, diag) {
+              rigCtx.fillStyle = col;
+              rigCtx.beginPath();
+              rigCtx.moveTo(-halfW * 1.1, t0 * bodyH - diag);
+              rigCtx.lineTo(halfW * 1.1, t0 * bodyH + diag);
+              rigCtx.lineTo(halfW * 1.1, t1 * bodyH + diag);
+              rigCtx.lineTo(-halfW * 1.1, t1 * bodyH - diag);
+              rigCtx.closePath(); rigCtx.fill();
+              rigCtx.strokeStyle = 'rgba(255,250,230,0.14)'; rigCtx.lineWidth = 1.4;
+              rigCtx.beginPath();
+              rigCtx.moveTo(-halfW * 1.1, t0 * bodyH - diag + 1.5);
+              rigCtx.lineTo(halfW * 1.1, t0 * bodyH + diag + 1.5);
+              rigCtx.stroke();
+              rigCtx.strokeStyle = 'rgba(0,0,0,0.35)';
+              for (var wk = 0; wk < 4; wk++) {
+                var wy = (t0 + (t1 - t0) * (0.22 + wk * 0.2)) * bodyH;
+                rigCtx.beginPath();
+                rigCtx.moveTo(-halfW * 0.7, wy - diag * 0.6);
+                rigCtx.quadraticCurveTo(0, wy + 2.5, halfW * 0.7, wy + diag * 0.6);
+                rigCtx.stroke();
+              }
+            }
+            tapeBand(0.60, 0.705, 'rgba(72,76,60,0.96)', u * 0.008);
+            tapeBand(0.865, 0.985, 'rgba(30,31,29,0.97)', -u * 0.006);
+            rigCtx.restore();
+            bodyPath();
+            rigCtx.strokeStyle = 'rgba(0,0,0,0.62)'; rigCtx.lineWidth = 1.6; rigCtx.stroke();
+            /* piezo fuze cap at the tip */
+            var capW = halfW * 0.30, capH = bodyH * 0.085;
+            var capG = rigCtx.createLinearGradient(-capW, 0, capW, 0);
+            capG.addColorStop(0, '#3c3f38'); capG.addColorStop(0.45, '#a9aba0');
+            capG.addColorStop(0.62, '#c6c8bc'); capG.addColorStop(1, '#33362f');
+            rigCtx.fillStyle = capG;
+            rigCtx.beginPath();
+            rigCtx.moveTo(-capW * 0.55, -bodyH * 0.012);
+            rigCtx.lineTo(capW * 0.55, -bodyH * 0.012);
+            rigCtx.lineTo(capW, capH);
+            rigCtx.lineTo(-capW, capH);
+            rigCtx.closePath(); rigCtx.fill();
+            rigCtx.strokeStyle = 'rgba(0,0,0,0.6)'; rigCtx.lineWidth = 1.2; rigCtx.stroke();
+            rigCtx.strokeStyle = 'rgba(20,20,16,0.65)';
+            [0.34, 0.62].forEach(function (ct) {
+              rigCtx.beginPath();
+              rigCtx.moveTo(-capW * (0.55 + ct * 0.45), capH * ct);
+              rigCtx.lineTo(capW * (0.55 + ct * 0.45), capH * ct);
+              rigCtx.stroke();
+            });
+            rigCtx.fillStyle = 'rgba(255,252,240,0.9)';
+            rigCtx.beginPath(); rigCtx.arc(0, -bodyH * 0.012, Math.max(1.4, u * 0.005), 0, 6.3); rigCtx.fill();
+            /* tape blobs where the wires are lashed to the nose */
+            rigCtx.fillStyle = 'rgba(34,35,31,0.95)';
+            [-1, 1].forEach(function (sd2) {
+              rigCtx.beginPath();
+              rigCtx.ellipse(sd2 * halfW * 0.16, bodyH * 0.05, halfW * 0.17, bodyH * 0.028, sd2 * 0.5, 0, 6.3);
+              rigCtx.fill();
+            });
+          }
+          rigCtx.restore();
+        }
         // hit flash
         if (state.hitFlash > 0.05) {
           var hg = rigCtx.createRadialGradient(cx, cy, H * 0.3, cx, cy, H * 0.75);
