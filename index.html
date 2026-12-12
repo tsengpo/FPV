@@ -1228,10 +1228,25 @@
         var g = new THREE.Group();
         var hullM = new THREE.MeshStandardMaterial({ map: tankCamo, roughness: 0.62, metalness: 0.28 });
         var darkM = new THREE.MeshStandardMaterial({ color: 0x1b1e1a, roughness: 0.85, metalness: 0.3 });
-        var trackG = new THREE.BoxGeometry(0.55, 1.05, 7.3);
-        var tankWheels = [], tankPanels = [], tankDrums = [];
+        var trackM = new THREE.MeshStandardMaterial({ color: 0x2c2e29, roughness: 0.9, metalness: 0.35 });
+        var trackG = new THREE.BoxGeometry(0.55, 1.05, 1.75);
+        var tankWheels = [], tankPanels = [], tankDrums = [], tankTracks = [];
         [-1.28, 1.28].forEach(function (ox) {
-          var tr = shadowed(new THREE.Mesh(trackG, darkM)); tr.position.set(ox, 0.55, 0); g.add(tr);
+          /* Track band in four segments per side, end segments angled
+             up where the track wraps the sprocket/idler. It used to be
+             one 7.3 m box that was never registered as an ejectable
+             part, so after a kill — wheels, skirts and turret blown
+             off — the intact black slab stayed beside the hull and
+             read as a stray attachment, not a track. Segmented, the
+             blast tears most of it off like everything else. */
+          for (var tI = 0; tI < 4; tI++) {
+            var tr = shadowed(new THREE.Mesh(trackG, trackM));
+            var tz = -2.74 + tI * 1.83;
+            tr.position.set(ox, (tI === 0 || tI === 3) ? 0.65 : 0.55, tz);
+            if (tI === 0) tr.rotation.x = 0.14;
+            if (tI === 3) tr.rotation.x = -0.14;
+            g.add(tr); tankTracks.push(tr);
+          }
           for (var wI = 0; wI < 6; wI++) {
             /* Road wheels protrude past the track band so they read as
                separate parts — and can be blown off individually. */
@@ -1288,6 +1303,7 @@
         g.userData.wheels = tankWheels;
         g.userData.panels = tankPanels;
         g.userData.drums = tankDrums;
+        g.userData.tracks = tankTracks;
         g.userData.label = label;
         return g;
       }
@@ -2058,12 +2074,17 @@
             { trail: 'fire', dust: 0.6, spin: 1.6 });
           ejectParts(t, t.mesh.userData.drums, 1 + (Math.random() * 2 | 0), 6.5, 8, 0.32,
             { trail: 'fire', dust: 0.8 });
-          for (i = 0; i < 3; i++) {   // torn track sections
+          /* Track segments tear off too — heavy, so they fly lower
+             and land with a bigger dust burst. A few stubs stay on
+             the hull as shredded track, never the whole band. */
+          ejectParts(t, t.mesh.userData.tracks, 3 + (Math.random() * 2 | 0), 6.5, 6, 0.3,
+            { trail: 'fire', dust: 1.1, spin: 1.1 });
+          for (i = 0; i < 2; i++) {   // extra charred debris
             var ta = Math.random() * 6.283;
             spawnChunk(t.pos.x, baseY + 0.8, t.pos.z,
               Math.cos(ta) * (6 + Math.random() * 6), 6 + Math.random() * 5,
               Math.sin(ta) * (6 + Math.random() * 6),
-              0.55, 0.22, 1.6 + Math.random() * 1.6, chunkMats.char, 999, true);
+              0.55, 0.22, 1.2 + Math.random() * 1.2, chunkMats.char, 999, true);
           }
           hullHop(t, 0.55, (Math.random() < 0.5 ? -1 : 1) * (0.14 + Math.random() * 0.17),
             (Math.random() - 0.5) * 0.14, 0.9, 1.2);
@@ -2083,6 +2104,8 @@
               { roll: true, trail: 'fire', dust: 0.7 });
             ejectParts(t, t.mesh.userData.panels, 3 + (Math.random() * 3 | 0), 11, 9, 0.16,
               { trail: 'fire', dust: 0.6, spin: 1.7 });
+            ejectParts(t, t.mesh.userData.tracks, 2 + (Math.random() * 2 | 0), 8, 7.5, 0.3,
+              { trail: 'fire', dust: 1.1, spin: 1.15 });
             if (turret && turret.parent) {
               var side = Math.random() < 0.5 ? -1 : 1;
               tossPart(turret,
