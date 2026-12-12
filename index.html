@@ -215,6 +215,22 @@
       .mission-btn .pick { font-size: 10px; padding: 3px 8px; border-radius: 5px; background: #27272a; color: #a1a1aa; white-space: nowrap; }
       .mission-btn.sel-k .pick { background: #10b981; color: #02120a; }
       .mission-btn.sel-b .pick { background: #06b6d4; color: #03181f; }
+      .map-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 4px; }
+      .map-btn {
+        font-family: inherit; text-align: left; cursor: pointer; border-radius: 13px; padding: 11px 12px; min-height: 44px;
+        background: rgba(24,28,24,.85); border: 2px solid #3f4a3f; color: #e4e4e7; transition: border-color .15s, background .15s;
+      }
+      .map-btn .m-name { display: flex; justify-content: space-between; align-items: center; gap: 5px; font-weight: bold; font-size: 14px; font-family: 'Noto Sans TC', sans-serif; }
+      .map-btn p { margin: 6px 0 0; font-size: 11px; line-height: 1.6; color: #b9c2b9; font-family: 'Noto Sans TC', sans-serif; }
+      .map-btn.sel { background: rgba(52,38,4,.85); border-color: #f59e0b; }
+      .map-btn .pick { font-size: 10px; padding: 3px 8px; border-radius: 5px; background: #27272a; color: #a1a1aa; white-space: nowrap; }
+      .map-btn.sel .pick { background: #f59e0b; color: #1c1002; }
+      .map-btn .m-name > span:first-child { white-space: nowrap; }
+      @media (max-width:560px){
+        .map-btn { padding: 10px; }
+        .map-btn .m-name { flex-direction: column; align-items: flex-start; gap: 4px; font-size: 13.5px; }
+        .map-btn p { font-size: 10.5px; }
+      }
       .cfg-grid { display: grid; gap: 10px; }
       @media (min-width:640px){ .cfg-grid { grid-template-columns: 1fr 1fr; } }
       .cfg {
@@ -378,7 +394,7 @@
           <div id="osdAlt" class="osd-big">ALT 000.0 m</div>
           <div><span id="osdSpd">SPD 000 km/h</span> <span id="osdThr" class="osd-amber">THR 00%</span></div>
           <div id="osdHome" class="osd-dim">HOME 000 m</div>
-          <div id="osdKills" class="osd-amber" style="font-weight:bold">擊毀 0 / 18</div>
+          <div id="osdKills" class="osd-amber" style="font-weight:bold">擊毀 0 / 22</div>
         </div>
       </div>
 
@@ -434,7 +450,7 @@
             <div class="tag-line"><span class="tag-dot"></span>TACTICAL UAV COMBAT SIMULATOR · HD</div>
             <h1>戰術無人機模擬器</h1>
           </div>
-          <span id="menuScore" class="score-badge">目前戰果：0 / 18 擊毀</span>
+          <span id="menuScore" class="score-badge">目前戰果：0 / 22 擊毀</span>
         </div>
 
         <div class="sect-label">選擇任務</div>
@@ -444,6 +460,22 @@
           </button>
           <button id="btnMissionB" type="button" class="mission-btn">
             <span class="m-title"><span style="color:#67e8f9">任務二：高畫質重型投彈機</span><span class="pick" id="pickB">點擊選擇</span></span>
+          </button>
+        </div>
+
+        <div class="sect-label">選擇地圖</div>
+        <div class="map-grid">
+          <button id="btnMapPlain" type="button" class="map-btn sel">
+            <span class="m-name"><span>平原戰線</span><span class="pick" id="pickMapPlain">已選擇</span></span>
+            <p>農田、村莊與河流，裝甲縱隊在公路上推進。</p>
+          </button>
+          <button id="btnMapMountain" type="button" class="map-btn">
+            <span class="m-name"><span>山地峽谷</span><span class="pick" id="pickMapMountain">點擊選擇</span></span>
+            <p>兩側高地夾谷地公路，砲陣地與碉堡扼守山坡。</p>
+          </button>
+          <button id="btnMapCoast" type="button" class="map-btn">
+            <span class="m-name"><span>海岸登陸</span><span class="pick" id="pickMapCoast">點擊選擇</span></span>
+            <p>西側海灘與登陸障礙，碉堡面海、防空砲守後方。</p>
           </button>
         </div>
 
@@ -532,6 +564,7 @@
       var PAD = new THREE.Vector3(0, 0, 235);
       var state = {
         mission: 'KAMIKAZE',       // KAMIKAZE | BOMBER
+        map: 'PLAIN',              // PLAIN | MOUNTAIN | COAST
         stickMode: 'US',           // US Mode2 | JP Mode1
         flightMode: 'ANGLE',       // ANGLE | ACRO
         payloadView: 'CLEAN',      // FULL | WIRES | CLEAN — default clean frame; warhead overlay is opt-in from the menu
@@ -549,7 +582,7 @@
         keys: {},
         leftStick: { x: 0, y: -1, active: false, id: null },
         rightStick: { x: 0, y: 0, active: false, id: null },
-        kills: 0, totalTargets: 18,
+        kills: 0, totalTargets: 22,
         flightTime: 0, mahUsed: 0, damage: 0,
         bombs: 4, maxBombs: 4,
         underFire: 0, shake: 0, hitFlash: 0,
@@ -959,24 +992,91 @@
         }
       });
 
-      /* ---------------- Terrain ---------------- */
+      /* ---------------- Terrain & maps ----------------
+         Three battlefields share one height function dispatch so every
+         system (physics, targets, debris, blood pools) follows the
+         selected map without knowing which one it is:
+           PLAIN    rolling farmland, river, village (the original)
+           MOUNTAIN a valley between two ridges; the NS road runs the
+                    valley floor, artillery and bunkers hold the slopes
+           COAST    sea to the west, beach and dunes, low hills east;
+                    bunkers face the water over landing obstacles
+         The whole visible world (terrain, roads, water, vegetation,
+         village) lives in worldGroup and is rebuilt on a map switch. */
       var RIVER_Z = -150;
+      var worldGroup = null;
+      function sstep(a, b, v) {
+        var t = THREE.MathUtils.clamp((v - a) / (b - a), 0, 1);
+        return t * t * (3 - 2 * t);
+      }
+      var MAPS = {
+        PLAIN:    { name: '平原戰線', fog: 0xbdb098, fogNear: 240, fogFar: 1280,
+                    sunElev: 13, sunAzim: 138, sunCol: 0xffd9a8, sunI: 2.05,
+                    hemiSky: 0xbfd4e6, hemiGnd: 0x54503a, hemiI: 0.58,
+                    turbidity: 7.5, rayleigh: 2.4 },
+        MOUNTAIN: { name: '山地峽谷', fog: 0xaebdc4, fogNear: 190, fogFar: 1150,
+                    sunElev: 21, sunAzim: 118, sunCol: 0xffe7c4, sunI: 2.15,
+                    hemiSky: 0xc3d6e8, hemiGnd: 0x4a4c3e, hemiI: 0.62,
+                    turbidity: 5.5, rayleigh: 1.7 },
+        COAST:    { name: '海岸登陸', fog: 0xc2d2cc, fogNear: 270, fogFar: 1420,
+                    sunElev: 29, sunAzim: 205, sunCol: 0xfff0d0, sunI: 2.25,
+                    hemiSky: 0xcfe4ee, hemiGnd: 0x6a6450, hemiI: 0.66,
+                    turbidity: 6.0, rayleigh: 1.9 }
+      };
       function terrainH(x, z) {
-        var h = Math.sin(x * 0.011 + 1.7) * Math.cos(z * 0.013) * 5.2
-              + Math.sin(x * 0.004 - 0.6) * Math.cos(z * 0.005 + 2.1) * 9.0
-              + Math.sin((x + z) * 0.021) * 1.6;
-        var edge = Math.max(Math.abs(x), Math.abs(z));
-        if (edge > 420) h += (edge - 420) * 0.10;                    // rise toward horizon hills
-        var river = Math.exp(-Math.pow((z - RIVER_Z) / 17, 2));
-        h = h * (1 - river * 0.92) - river * 2.6;                    // river channel
+        var map = state.map, h;
+        if (map === 'MOUNTAIN') {
+          h = Math.sin(x * 0.013 + 0.8) * Math.cos(z * 0.011) * 2.6
+            + Math.sin((x + z) * 0.023) * 1.1;
+          var ridge = sstep(85, 335, Math.abs(x)) *
+            (54 + 24 * Math.sin(z * 0.008 + x * 0.004) + 13 * Math.sin(z * 0.021 + 1.3));
+          h += ridge;
+          h += sstep(300, 540, -z) * 40;                             // north wall closes the valley
+          h += sstep(430, 700, z) * 26;
+        } else if (map === 'COAST') {
+          h = Math.sin(x * 0.010 + 1.2) * Math.cos(z * 0.012) * 2.4
+            + Math.sin(x * 0.004 - 0.4) * Math.cos(z * 0.005 + 1.6) * 3.6
+            + Math.sin((x + z) * 0.02) * 0.9;
+          var sea = sstep(-68, -152, x);                             // 0 inland -> 1 open sea
+          h = h * (1 - sea) - sea * 7.5;                             // seabed
+          h += Math.exp(-Math.pow((x + 52) / 15, 2)) *
+               (1.7 + Math.sin(z * 0.045) * 0.8) * (1 - sea);        // dune ridge behind the beach
+          h += sstep(175, 390, x) *
+               (27 + 9 * Math.sin(z * 0.009 + 0.7) + 5 * Math.sin(z * 0.027)); // eastern hills
+          var edgeC = Math.max(Math.abs(x), Math.abs(z));
+          if (edgeC > 440) h += (edgeC - 440) * 0.09 * sstep(-170, -40, x);
+        } else {
+          h = Math.sin(x * 0.011 + 1.7) * Math.cos(z * 0.013) * 5.2
+            + Math.sin(x * 0.004 - 0.6) * Math.cos(z * 0.005 + 2.1) * 9.0
+            + Math.sin((x + z) * 0.021) * 1.6;
+          var edge = Math.max(Math.abs(x), Math.abs(z));
+          if (edge > 420) h += (edge - 420) * 0.10;                  // rise toward horizon hills
+        }
+        /* River channel: a gorge in the mountains, an estuary mouth
+           fading into the sea on the coast. */
+        var riverW = map === 'MOUNTAIN' ? 13 : 17;
+        var river = Math.exp(-Math.pow((z - RIVER_Z) / riverW, 2));
+        if (map === 'COAST') river *= sstep(-195, -115, x);
+        var riverDepth = map === 'MOUNTAIN' ? 4.2 : 2.6;
+        h = h * (1 - river * 0.92) - river * riverDepth;
+        /* Road corridors: the EW road climbs over the mountain ridges
+           as a pass (weaker flattening) and stops at the beach. */
         var roadNS = Math.exp(-Math.pow(x / 13, 2));
         var roadEW = Math.exp(-Math.pow(z / 13, 2));
-        h *= (1 - Math.max(roadNS, roadEW) * 0.82);                  // flatten road corridors
+        if (map === 'COAST') roadEW *= sstep(-118, -88, x);
+        var roadFlat = map === 'MOUNTAIN' ? Math.max(roadNS * 0.85, roadEW * 0.5)
+                                          : Math.max(roadNS, roadEW) * 0.82;
+        h *= (1 - roadFlat);
         var padD = Math.hypot(x - PAD.x, z - PAD.z);
         if (padD < 26) h *= Math.max(0, (padD - 9) / 17) * 0.9;      // flat launch area
         var vilD = Math.hypot(x - 128, z + 58);
-        if (vilD < 62) h *= 0.25 + 0.75 * Math.min(1, Math.max(0, (vilD - 30) / 32));
+        var vilR = map === 'MOUNTAIN' ? 84 : 62;
+        if (vilD < vilR) h *= 0.25 + 0.75 * Math.min(1, Math.max(0, (vilD - vilR * 0.48) / (vilR * 0.52)));
         return h;
+      }
+      function slopeAt(x, z) {
+        return Math.max(Math.abs(terrainH(x + 3, z) - terrainH(x - 3, z)),
+                        Math.abs(terrainH(x, z + 3) - terrainH(x, z - 3))) / 6;
       }
       // Farmland plots [x0,z0,x1,z1,color]
       var FIELDS = [
@@ -992,25 +1092,43 @@
         }
         return 0;
       }
-      (function buildTerrain() {
+      function buildTerrain() {
+        var map = state.map;
         var SIZE = 1700, SEG = 150;
         var geo = new THREE.PlaneGeometry(SIZE, SIZE, SEG, SEG);
         geo.rotateX(-Math.PI / 2);
         var pos = geo.attributes.position;
         var colors = new Float32Array(pos.count * 3);
-        var cGrass = new THREE.Color(0x55613a), cDry = new THREE.Color(0x7f7a4e),
+        var cGrass = new THREE.Color(map === 'COAST' ? 0x5a6a3e : 0x55613a),
+            cDry = new THREE.Color(0x7f7a4e),
             cDirt = new THREE.Color(0x6e5c46), cRock = new THREE.Color(0x716c60),
-            cSand = new THREE.Color(0x91835f), tmp = new THREE.Color();
+            cSand = new THREE.Color(0x91835f), cBeach = new THREE.Color(0xb3a075),
+            cWet = new THREE.Color(0x7d7057), cPine = new THREE.Color(0x42542f),
+            cScree = new THREE.Color(0x7e7a6e), cSnow = new THREE.Color(0xdfe4e2),
+            tmp = new THREE.Color();
         for (var i = 0; i < pos.count; i++) {
           var x = pos.getX(i), z = pos.getZ(i), h = terrainH(x, z);
           pos.setY(i, h);
           var n = Math.sin(x * 0.11) * Math.cos(z * 0.09) * 0.5 + Math.sin(x * 0.031 + z * 0.043) * 0.5;
           tmp.copy(cGrass).lerp(cDry, THREE.MathUtils.clamp(0.5 + n * 0.75, 0, 1));
-          var fc = fieldColor(x, z);
-          if (fc) { tmp.setHex(fc); tmp.offsetHSL(0, 0, (Math.sin(x * 0.5) * Math.cos(z * 0.5)) * 0.012); }
-          if (Math.abs(x) < 7.5 || Math.abs(z) < 7.5) tmp.copy(cDirt).lerp(cGrass, 0.25);
-          if (Math.abs(z - RIVER_Z) < 15) tmp.lerp(cSand, 0.55);
-          if (h > 16) tmp.lerp(cRock, Math.min(0.7, (h - 16) / 22));
+          if (map === 'PLAIN') {
+            var fc = fieldColor(x, z);
+            if (fc) { tmp.setHex(fc); tmp.offsetHSL(0, 0, (Math.sin(x * 0.5) * Math.cos(z * 0.5)) * 0.012); }
+          } else if (map === 'MOUNTAIN') {
+            tmp.lerp(cPine, sstep(4, 20, h) * 0.55);                 // dark conifer slopes
+            var sl = slopeAt(x, z);
+            if (sl > 0.5) tmp.lerp(cRock, Math.min(0.85, (sl - 0.5) * 1.5));
+            if (h > 34) tmp.lerp(cScree, Math.min(0.75, (h - 34) / 26));
+            if (h > 64) tmp.lerp(cSnow, Math.min(0.8, (h - 64) / 22));
+          } else { /* COAST */
+            if (x < -28 && h < 2.4) tmp.lerp(cBeach, sstep(2.4, 0.7, h) * 0.9);
+            if (h < 0.15) tmp.lerp(cWet, sstep(0.15, -0.8, h) * 0.85);
+            if (h > 14) tmp.lerp(cRock, Math.min(0.65, (h - 14) / 20));
+          }
+          if (Math.abs(x) < 7.5 || (Math.abs(z) < 7.5 && (map !== 'COAST' || x > -100)))
+            tmp.copy(cDirt).lerp(cGrass, 0.25);
+          if (Math.abs(z - RIVER_Z) < 15 && (map !== 'COAST' || x > -150)) tmp.lerp(cSand, 0.55);
+          if (map === 'PLAIN' && h > 16) tmp.lerp(cRock, Math.min(0.7, (h - 16) / 22));
           var shade = 0.92 + Math.random() * 0.16;
           colors[i * 3] = tmp.r * shade; colors[i * 3 + 1] = tmp.g * shade; colors[i * 3 + 2] = tmp.b * shade;
         }
@@ -1019,8 +1137,8 @@
         var mat = new THREE.MeshStandardMaterial({ vertexColors: true, map: groundDetail, roughness: 0.96, metalness: 0 });
         var ground = new THREE.Mesh(geo, mat);
         ground.receiveShadow = true;
-        scene.add(ground);
-      })();
+        worldGroup.add(ground);
+      }
 
       /* Roads as terrain-following ribbons */
       function ribbon(points, width, mat, lift) {
@@ -1039,117 +1157,166 @@
         g.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
         g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
         g.setIndex(idx); g.computeVertexNormals();
-        var m = new THREE.Mesh(g, mat); m.receiveShadow = true; scene.add(m); return m;
+        var m = new THREE.Mesh(g, mat); m.receiveShadow = true; worldGroup.add(m); return m;
       }
-      var roadMat = new THREE.MeshStandardMaterial({ color: 0x4c463c, roughness: 1 });
-      var rutMat = new THREE.MeshStandardMaterial({ color: 0x3a342a, roughness: 1 });
-      (function buildRoads() {
-        var ns = [], ew = [], i, p;
+      function buildRoads() {
+        var map = state.map;
+        var roadMat = new THREE.MeshStandardMaterial({ color: 0x4c463c, roughness: 1 });
+        var rutMat = new THREE.MeshStandardMaterial({ color: 0x3a342a, roughness: 1 });
+        var ns = [], ew = [], i;
         for (i = -20; i <= 20; i++) ns.push(new THREE.Vector3(0, 0, i * 42));
-        for (i = -20; i <= 20; i++) ew.push(new THREE.Vector3(i * 42, 0, 0));
+        for (i = -20; i <= 20; i++) {
+          if (map === 'COAST' && i * 42 < -96) continue;             // EW road ends at the beach
+          ew.push(new THREE.Vector3(i * 42, 0, 0));
+        }
         ribbon(ns, 11, roadMat, 0.14); ribbon(ew, 11, roadMat, 0.13);
         var nsL = ns.map(function (v) { return new THREE.Vector3(v.x - 2.2, 0, v.z); });
         var nsR = ns.map(function (v) { return new THREE.Vector3(v.x + 2.2, 0, v.z); });
         ribbon(nsL, 1.5, rutMat, 0.17); ribbon(nsR, 1.5, rutMat, 0.17);
-        // River water
+        // River water (on the coast it runs out into the sea)
         var water = new THREE.Mesh(
           new THREE.PlaneGeometry(1700, 30),
           new THREE.MeshStandardMaterial({ color: 0x39585a, roughness: 0.14, metalness: 0.05, transparent: true, opacity: 0.94, envMapIntensity: 1.4 })
         );
-        water.rotation.x = -Math.PI / 2; water.position.set(0, -1.15, RIVER_Z);
-        scene.add(water);
+        water.rotation.x = -Math.PI / 2;
+        water.position.set(map === 'COAST' ? 190 : 0, map === 'MOUNTAIN' ? -2.5 : -1.15, RIVER_Z);
+        worldGroup.add(water);
+        if (map === 'COAST') {
+          /* The sea: one big plane west of the shoreline, plus a foam
+             ribbon hugging the waterline. */
+          var sea = new THREE.Mesh(
+            new THREE.PlaneGeometry(1650, 1900),
+            new THREE.MeshStandardMaterial({ color: 0x2e5a63, roughness: 0.1, metalness: 0.05, transparent: true, opacity: 0.96, envMapIntensity: 1.6 })
+          );
+          sea.rotation.x = -Math.PI / 2; sea.position.set(-940, -0.55, 0);
+          worldGroup.add(sea);
+          var foamPts = [];
+          for (i = -14; i <= 14; i++)
+            foamPts.push(new THREE.Vector3(-104 + Math.sin(i * 1.7) * 4, 0, i * 46));
+          var foam = ribbon(foamPts, 6.5,
+            new THREE.MeshBasicMaterial({ color: 0xe8f0ec, transparent: true, opacity: 0.32, depthWrite: false }), 0.42);
+          foam.renderOrder = 2;
+        }
         // Bridge over river on NS road
         var conc = new THREE.MeshStandardMaterial({ color: 0x8b867c, roughness: 0.9 });
         var deck = new THREE.Mesh(new THREE.BoxGeometry(11.5, 0.7, 40), conc);
-        deck.position.set(0, 0.15, RIVER_Z); deck.castShadow = true; deck.receiveShadow = true; scene.add(deck);
+        deck.position.set(0, 0.15, RIVER_Z); deck.castShadow = true; deck.receiveShadow = true; worldGroup.add(deck);
         [-5.4, 5.4].forEach(function (ox) {
           var wall = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.0, 40), conc);
-          wall.position.set(ox, 0.9, RIVER_Z); wall.castShadow = true; scene.add(wall);
+          wall.position.set(ox, 0.9, RIVER_Z); wall.castShadow = true; worldGroup.add(wall);
         });
-      })();
+      }
 
 
       /* ---------------- Environment props ---------------- */
       function shadowed(m) { m.castShadow = true; m.receiveShadow = true; return m; }
       var clouds = [];
-      (function buildVegetation() {
+      function buildVegetation() {
+        var map = state.map;
         var i, dummy = new THREE.Object3D();
         var trunkG = new THREE.CylinderGeometry(0.22, 0.42, 3.4, 6);
         var trunkM = new THREE.MeshStandardMaterial({ color: 0x4a3826, roughness: 1 });
-        var folG = new THREE.IcosahedronGeometry(2.6, 1);
+        /* Mountain slopes get conifers (stacked cones); elsewhere the
+           round broadleaf canopy. */
+        var folG = map === 'MOUNTAIN' ? new THREE.ConeGeometry(2.0, 5.2, 8)
+                                      : new THREE.IcosahedronGeometry(2.6, 1);
         var folM = new THREE.MeshStandardMaterial({ color: 0x44582c, roughness: 1, flatShading: true });
-        var NT = 150;
+        var NT = map === 'MOUNTAIN' ? 210 : map === 'COAST' ? 120 : 150;
         var trunks = new THREE.InstancedMesh(trunkG, trunkM, NT);
         var fols = new THREE.InstancedMesh(folG, folM, NT * 2);
         trunks.castShadow = true; fols.castShadow = true;
         var placed = 0, guard = 0, col = new THREE.Color();
-        while (placed < NT && guard++ < 3000) {
+        while (placed < NT && guard++ < 6000) {
           var x = (Math.random() - 0.5) * 900, z = (Math.random() - 0.5) * 900;
           if (Math.abs(x) < 16 || Math.abs(z) < 16) continue;
           if (Math.abs(z - RIVER_Z) < 20) continue;
           if (Math.hypot(x - PAD.x, z - PAD.z) < 30) continue;
           if (Math.hypot(x - 128, z + 58) < 70) continue;
-          var y = terrainH(x, z), s = 0.8 + Math.random() * 0.9;
+          if (map === 'COAST' && x < -58) continue;                  // no trees on beach / sea
+          var y = terrainH(x, z);
+          if (map === 'MOUNTAIN' && (y > 44 || slopeAt(x, z) > 0.85)) continue;
+          if (map === 'COAST' && y < 0.4) continue;
+          var s = 0.8 + Math.random() * 0.9;
           dummy.position.set(x, y + 1.6 * s, z); dummy.scale.setScalar(s);
           dummy.rotation.set(0, Math.random() * 6.3, 0); dummy.updateMatrix();
           trunks.setMatrixAt(placed, dummy.matrix);
           for (var k = 0; k < 2; k++) {
-            dummy.position.set(x + (Math.random() - 0.5) * 1.6, y + (3.6 + k * 1.5) * s, z + (Math.random() - 0.5) * 1.6);
-            dummy.scale.setScalar(s * (1.05 - k * 0.28)); dummy.updateMatrix();
+            if (map === 'MOUNTAIN') {
+              dummy.position.set(x, y + (4.4 + k * 2.5) * s, z);
+              dummy.scale.set(s * (1.05 - k * 0.34), s, s * (1.05 - k * 0.34));
+            } else {
+              dummy.position.set(x + (Math.random() - 0.5) * 1.6, y + (3.6 + k * 1.5) * s, z + (Math.random() - 0.5) * 1.6);
+              dummy.scale.setScalar(s * (1.05 - k * 0.28));
+            }
+            dummy.rotation.set(0, Math.random() * 6.3, 0); dummy.updateMatrix();
             fols.setMatrixAt(placed * 2 + k, dummy.matrix);
-            col.setHSL(0.24 + Math.random() * 0.05, 0.42, 0.26 + Math.random() * 0.1);
+            if (map === 'MOUNTAIN') col.setHSL(0.33 + Math.random() * 0.04, 0.38, 0.2 + Math.random() * 0.08);
+            else col.setHSL(0.24 + Math.random() * 0.05, 0.42, 0.26 + Math.random() * 0.1);
             fols.setColorAt(placed * 2 + k, col);
           }
           placed++;
         }
         trunks.count = placed; fols.count = placed * 2;
-        scene.add(trunks); scene.add(fols);
-        // Bushes & rocks
+        worldGroup.add(trunks); worldGroup.add(fols);
+        // Bushes & rocks (dune grass on the coast, boulders in the mountains)
         var bushG = new THREE.IcosahedronGeometry(1, 1);
-        var bushM = new THREE.MeshStandardMaterial({ color: 0x3d4f27, roughness: 1, flatShading: true });
-        var bushes = new THREE.InstancedMesh(bushG, bushM, 110);
-        for (i = 0; i < 110; i++) {
+        var bushM = new THREE.MeshStandardMaterial({ color: map === 'COAST' ? 0x5c6636 : 0x3d4f27, roughness: 1, flatShading: true });
+        var NB = map === 'MOUNTAIN' ? 80 : 110;
+        var bushes = new THREE.InstancedMesh(bushG, bushM, NB);
+        var bPlaced = 0, bGuard = 0;
+        while (bPlaced < NB && bGuard++ < 3000) {
           var bx = (Math.random() - 0.5) * 950, bz = (Math.random() - 0.5) * 950;
-          dummy.position.set(bx, terrainH(bx, bz) + 0.4, bz);
+          if (map === 'COAST' && bx < -78) continue;
+          var by = terrainH(bx, bz);
+          if (map === 'COAST' && by < 0.2) continue;
+          if (map === 'MOUNTAIN' && by > 48) continue;
+          dummy.position.set(bx, by + 0.4, bz);
           dummy.scale.set(0.7 + Math.random() * 1.5, 0.5 + Math.random() * 0.7, 0.7 + Math.random() * 1.5);
           dummy.rotation.set(0, Math.random() * 6.3, 0); dummy.updateMatrix();
-          bushes.setMatrixAt(i, dummy.matrix);
+          bushes.setMatrixAt(bPlaced++, dummy.matrix);
         }
-        scene.add(bushes);
+        bushes.count = bPlaced;
+        worldGroup.add(bushes);
         var rockG = new THREE.DodecahedronGeometry(1, 0);
         var rockM = new THREE.MeshStandardMaterial({ color: 0x7d786c, roughness: 1, flatShading: true });
-        var rocks = new THREE.InstancedMesh(rockG, rockM, 60);
+        var NR = map === 'MOUNTAIN' ? 130 : map === 'COAST' ? 40 : 60;
+        var rocks = new THREE.InstancedMesh(rockG, rockM, NR);
         rocks.castShadow = true;
-        for (i = 0; i < 60; i++) {
+        var rPlaced = 0, rGuard = 0;
+        while (rPlaced < NR && rGuard++ < 3000) {
           var rx = (Math.random() - 0.5) * 1000, rz = (Math.random() - 0.5) * 1000;
+          if (map === 'COAST' && rx < -95) continue;
           dummy.position.set(rx, terrainH(rx, rz) + 0.2, rz);
-          dummy.scale.setScalar(0.4 + Math.random() * 1.6);
+          dummy.scale.setScalar(map === 'MOUNTAIN' ? 0.6 + Math.random() * 3.0 : 0.4 + Math.random() * 1.6);
           dummy.rotation.set(Math.random(), Math.random() * 6.3, Math.random()); dummy.updateMatrix();
-          rocks.setMatrixAt(i, dummy.matrix);
+          rocks.setMatrixAt(rPlaced++, dummy.matrix);
         }
-        scene.add(rocks);
-        // Hay bales in fields
-        var baleG = new THREE.CylinderGeometry(1.1, 1.1, 1.5, 10);
-        var baleM = new THREE.MeshStandardMaterial({ color: 0xb39b58, roughness: 1 });
-        var bales = new THREE.InstancedMesh(baleG, baleM, 26);
-        bales.castShadow = true;
-        for (i = 0; i < 26; i++) {
-          var f = FIELDS[i % FIELDS.length];
-          var hx = f[0] + 14 + Math.random() * (f[2] - f[0] - 28), hz = f[1] + 14 + Math.random() * (f[3] - f[1] - 28);
-          dummy.position.set(hx, terrainH(hx, hz) + 1.05, hz);
-          dummy.rotation.set(Math.PI / 2, 0, Math.random() * 6.3); dummy.scale.setScalar(1); dummy.updateMatrix();
-          bales.setMatrixAt(i, dummy.matrix);
+        rocks.count = rPlaced;
+        worldGroup.add(rocks);
+        // Hay bales in fields (plain only)
+        if (map === 'PLAIN') {
+          var baleG = new THREE.CylinderGeometry(1.1, 1.1, 1.5, 10);
+          var baleM = new THREE.MeshStandardMaterial({ color: 0xb39b58, roughness: 1 });
+          var bales = new THREE.InstancedMesh(baleG, baleM, 26);
+          bales.castShadow = true;
+          for (i = 0; i < 26; i++) {
+            var f = FIELDS[i % FIELDS.length];
+            var hx = f[0] + 14 + Math.random() * (f[2] - f[0] - 28), hz = f[1] + 14 + Math.random() * (f[3] - f[1] - 28);
+            dummy.position.set(hx, terrainH(hx, hz) + 1.05, hz);
+            dummy.rotation.set(Math.PI / 2, 0, Math.random() * 6.3); dummy.scale.setScalar(1); dummy.updateMatrix();
+            bales.setMatrixAt(i, dummy.matrix);
+          }
+          worldGroup.add(bales);
         }
-        scene.add(bales);
         // Power poles + sagging wires along NS road
         var poleM = new THREE.MeshStandardMaterial({ color: 0x4c3b28, roughness: 1 });
         var polePts = [];
         for (i = -9; i <= 9; i++) {
           var pz = i * 52 + 12, px = 9.5, py = terrainH(px, pz);
           var pole = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, 8.6, 6), poleM));
-          pole.position.set(px, py + 4.3, pz); scene.add(pole);
+          pole.position.set(px, py + 4.3, pz); worldGroup.add(pole);
           var cross = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.16, 0.16), poleM);
-          cross.position.set(px, py + 7.9, pz); scene.add(cross);
+          cross.position.set(px, py + 7.9, pz); worldGroup.add(cross);
           polePts.push(new THREE.Vector3(px, py + 7.9, pz));
         }
         var wireM = new THREE.LineBasicMaterial({ color: 0x14161a });
@@ -1159,16 +1326,19 @@
             var fr = s2 / 8;
             pts.push(new THREE.Vector3(a.x + (b.x - a.x) * fr, a.y + (b.y - a.y) * fr - Math.sin(fr * Math.PI) * 1.1, a.z + (b.z - a.z) * fr));
           }
-          scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), wireM));
+          worldGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), wireM));
         }
-        // Distant mountain ring
-        var mtM = new THREE.MeshLambertMaterial({ color: 0x5d6a72, flatShading: true });
+        // Distant mountain ring: closer and taller around the valley,
+        // kept off the open sea on the coast.
+        var mtM = new THREE.MeshLambertMaterial({ color: map === 'MOUNTAIN' ? 0x66727c : 0x5d6a72, flatShading: true });
         for (i = 0; i < 30; i++) {
-          var ang = (i / 30) * Math.PI * 2, dist = 1050 + (i % 4) * 90;
-          var mh = 120 + (i * 37 % 130), mr = 190 + (i * 53 % 120);
+          var ang = (i / 30) * Math.PI * 2;
+          if (map === 'COAST' && Math.cos(ang) < -0.25) continue;    // open sea to the west
+          var dist = (map === 'MOUNTAIN' ? 880 : 1050) + (i % 4) * 90;
+          var mh = (map === 'MOUNTAIN' ? 190 : 120) + (i * 37 % 140), mr = 190 + (i * 53 % 120);
           var mt = new THREE.Mesh(new THREE.ConeGeometry(mr, mh, 6), mtM);
           mt.position.set(Math.cos(ang) * dist, mh / 2 - 26, Math.sin(ang) * dist);
-          mt.rotation.y = i * 1.7; scene.add(mt);
+          mt.rotation.y = i * 1.7; worldGroup.add(mt);
         }
         // Drifting clouds — SMALL, faint, high puffs in loose clusters.
         // The old ones were single sprites up to 660 m wide at opacity
@@ -1180,9 +1350,9 @@
           sp.position.set((Math.random() - 0.5) * 2400, 260 + Math.random() * 170, (Math.random() - 0.5) * 2400);
           sp.scale.set(130 + Math.random() * 170, 26 + Math.random() * 26, 1);
           sp.userData.drift = 1 + Math.random() * 1.6;
-          clouds.push(sp); scene.add(sp);
+          clouds.push(sp); worldGroup.add(sp);
         }
-      })();
+      }
 
       /* Village houses (non-target scenery + target houses built separately) */
       function buildHouseMesh(w, h, d, wallHex, roofHex) {
@@ -1210,36 +1380,110 @@
         g.userData.w = w; g.userData.h = h; g.userData.d = d;
         return g;
       }
-      (function buildVillage() {
+      function buildVillage() {
+        var map = state.map;
         var spots = [[104, -34], [152, -30], [106, -86], [158, -84], [130, -108], [82, -60], [178, -56]];
         var wallsC = [0xb8a888, 0xa89a80, 0xc0b096, 0x9c8f78];
         spots.forEach(function (s, i) {
           var hm = buildHouseMesh(9 + (i % 3) * 2, 5.4 + (i % 2), 8 + (i % 2) * 2, wallsC[i % 4], i % 2 ? 0x6e4434 : 0x59524a);
           hm.position.set(s[0], terrainH(s[0], s[1]), s[1]);
           hm.rotation.y = (i * 0.7) % 1.2 - 0.6;
-          scene.add(hm);
+          worldGroup.add(hm);
         });
-        // Front-line defences near z=170: dragon teeth, sandbags, ruined wall
-        var toothM = new THREE.MeshStandardMaterial({ color: 0x7c776c, roughness: 1 });
-        var toothG = new THREE.ConeGeometry(0.95, 1.5, 4);
-        for (var i = 0; i < 16; i++) {
-          var tx = -70 + i * 9 + (i % 3) * 2, tz = 168 + (i % 2) * 4;
-          var tooth = shadowed(new THREE.Mesh(toothG, toothM));
-          tooth.position.set(tx, terrainH(tx, tz) + 0.7, tz); tooth.rotation.y = i; scene.add(tooth);
-        }
-        var bagM = new THREE.MeshStandardMaterial({ color: 0x77694c, roughness: 1 });
-        for (var j = 0; j < 10; j++) {
-          var bx = -38 + j * 3.4, bz = 196;
-          var bag = shadowed(new THREE.Mesh(new THREE.BoxGeometry(3.1, 1.25, 1.1), bagM));
-          bag.position.set(bx, terrainH(bx, bz) + 0.6, bz); bag.rotation.y = (j % 2) * 0.1; scene.add(bag);
+        if (map === 'COAST') {
+          /* Landing obstacles in the surf and on the sand: steel
+             hedgehogs (three crossed beams) in two staggered rows,
+             dragon teeth along the dune line. */
+          var steelM = new THREE.MeshStandardMaterial({ color: 0x4a4d4a, roughness: 0.55, metalness: 0.7 });
+          var beamG = new THREE.BoxGeometry(0.28, 3.4, 0.28);
+          for (var hi = 0; hi < 22; hi++) {
+            var hx2 = hi % 2 ? -88 : -74, hz2 = -260 + hi * 24 + (hi % 3) * 5;
+            var hog = new THREE.Group();
+            for (var hb = 0; hb < 3; hb++) {
+              var beam = new THREE.Mesh(beamG, steelM);
+              beam.rotation.set(hb * 1.05, hb * 2.1, 0.78);
+              beam.castShadow = true; hog.add(beam);
+            }
+            hog.position.set(hx2, Math.max(terrainH(hx2, hz2), -0.55) + 0.75, hz2);
+            hog.rotation.y = hi * 0.9;
+            worldGroup.add(hog);
+          }
+          var toothM2 = new THREE.MeshStandardMaterial({ color: 0x7c776c, roughness: 1 });
+          var toothG2 = new THREE.ConeGeometry(0.95, 1.5, 4);
+          for (var ti2 = 0; ti2 < 26; ti2++) {
+            var tx2 = -60 + (ti2 % 2) * 5, tz2 = -250 + ti2 * 20;
+            var tooth2 = shadowed(new THREE.Mesh(toothG2, toothM2));
+            tooth2.position.set(tx2, terrainH(tx2, tz2) + 0.7, tz2); tooth2.rotation.y = ti2;
+            worldGroup.add(tooth2);
+          }
+        } else {
+          // Front-line defences near z=170: dragon teeth, sandbags
+          var toothM = new THREE.MeshStandardMaterial({ color: 0x7c776c, roughness: 1 });
+          var toothG = new THREE.ConeGeometry(0.95, 1.5, 4);
+          for (var i = 0; i < 16; i++) {
+            var tx = -70 + i * 9 + (i % 3) * 2, tz = 168 + (i % 2) * 4;
+            var tooth = shadowed(new THREE.Mesh(toothG, toothM));
+            tooth.position.set(tx, terrainH(tx, tz) + 0.7, tz); tooth.rotation.y = i; worldGroup.add(tooth);
+          }
+          var bagM = new THREE.MeshStandardMaterial({ color: 0x77694c, roughness: 1 });
+          for (var j = 0; j < 10; j++) {
+            var bx = -38 + j * 3.4, bz = 196;
+            var bag = shadowed(new THREE.Mesh(new THREE.BoxGeometry(3.1, 1.25, 1.1), bagM));
+            bag.position.set(bx, terrainH(bx, bz) + 0.6, bz); bag.rotation.y = (j % 2) * 0.1; worldGroup.add(bag);
+          }
         }
         // Bomb craters
         var craterM = new THREE.MeshBasicMaterial({ color: 0x211d16 });
         [[30, 90], [-52, 40], [70, -20], [-25, -80], [45, 150], [-80, -140], [15, -45]].forEach(function (c) {
+          if (map === 'COAST' && c[0] < -60) return;
           var cr = new THREE.Mesh(new THREE.CircleGeometry(3.6 + Math.random() * 2, 14), craterM);
-          cr.rotation.x = -Math.PI / 2; cr.position.set(c[0], terrainH(c[0], c[1]) + 0.09, c[1]); scene.add(cr);
+          cr.rotation.x = -Math.PI / 2; cr.position.set(c[0], terrainH(c[0], c[1]) + 0.09, c[1]); worldGroup.add(cr);
         });
-      })();
+      }
+
+      /* Rebuild the whole visible world for the selected map and
+         retune sky / fog / sun to match. Targets and the drone are
+         respawned by the caller. */
+      function buildWorld() {
+        if (worldGroup) {
+          worldGroup.traverse(function (m) {
+            if (m.geometry) m.geometry.dispose();
+            if (m.material) (Array.isArray(m.material) ? m.material : [m.material])
+              .forEach(function (mt) { mt.dispose(); });
+          });
+          scene.remove(worldGroup);
+        }
+        clouds.length = 0;
+        worldGroup = new THREE.Group();
+        scene.add(worldGroup);
+        buildTerrain();
+        buildRoads();
+        buildVegetation();
+        buildVillage();
+        var mp = MAPS[state.map];
+        scene.fog.color.setHex(mp.fog);
+        scene.fog.near = mp.fogNear; scene.fog.far = mp.fogFar;
+        var phi2 = THREE.MathUtils.degToRad(90 - mp.sunElev);
+        var theta2 = THREE.MathUtils.degToRad(mp.sunAzim);
+        sunDir.setFromSphericalCoords(1, phi2, theta2);
+        sky.material.uniforms.sunPosition.value.copy(sunDir);
+        sky.material.uniforms.turbidity.value = mp.turbidity;
+        sky.material.uniforms.rayleigh.value = mp.rayleigh;
+        sun.color.setHex(mp.sunCol); sun.intensity = mp.sunI;
+        hemi.color.setHex(mp.hemiSky); hemi.groundColor.setHex(mp.hemiGnd);
+        hemi.intensity = mp.hemiI;
+      }
+      function setMap(mapId) {
+        if (!MAPS[mapId] || state.map === mapId && worldGroup) {
+          if (MAPS[mapId]) state.map = mapId;
+          return;
+        }
+        state.map = mapId;
+        buildWorld();
+        spawnTargets();
+        respawnDrone();
+        updateScoreBadges();
+      }
 
       /* Launch base */
       (function buildBase() {
@@ -1515,17 +1759,14 @@
         g.userData.label = label;
         return g;
       }
-      function buildInfantry(label) {
-        var g = new THREE.Group();
-        var uniM = new THREE.MeshStandardMaterial({ color: 0x424c2e, roughness: 1 });
-        var gearM = new THREE.MeshStandardMaterial({ color: 0x23281c, roughness: 1 });
-        var skinM = new THREE.MeshStandardMaterial({ color: 0xc79b74, roughness: 0.8 });
-        var offs = [[0, 0], [1.5, 0.9], [-1.4, 1.1], [0.6, -1.5]];
-        var soldiers = [];
-        offs.forEach(function (o) {
-          /* Articulated soldier: arms, legs, helmet and rifle are
-             separate pivoted parts so a blast can tear them off and
-             throw them independently of the torso. */
+      /* Articulated soldier: arms, legs, helmet and rifle are separate
+         pivoted parts so a blast can tear them off and throw them
+         independently of the torso. Shared by infantry squads and the
+         gun crews of the artillery / AA positions. */
+      function makeSoldier() {
+          var uniM = new THREE.MeshStandardMaterial({ color: 0x424c2e, roughness: 1 });
+          var gearM = new THREE.MeshStandardMaterial({ color: 0x23281c, roughness: 1 });
+          var skinM = new THREE.MeshStandardMaterial({ color: 0xc79b74, roughness: 0.8 });
           var s = new THREE.Group();
           function limb(px, py, w, len, d, mat) {
             var pivot = new THREE.Group(); pivot.position.set(px, py, 0);
@@ -1562,47 +1803,365 @@
           pack.position.set(0, 1.24, -0.3); s.add(pack);
           s.userData.parts = { armL: armL, armR: armR, legL: legL, legR: legR,
             helmet: helm, rifle: rifle, pack: pack, torso: torso, vest: vest };
+          s.traverse(function (m) { m.castShadow = true; });
+          return s;
+      }
+      function buildInfantry(label) {
+        var g = new THREE.Group();
+        var offs = [[0, 0], [1.5, 0.9], [-1.4, 1.1], [0.6, -1.5]];
+        var soldiers = [];
+        offs.forEach(function (o) {
+          var s = makeSoldier();
           s.position.set(o[0], 0, o[1]);
           s.rotation.y = Math.random() * 6.283;
-          s.traverse(function (m) { m.castShadow = true; });
           g.add(s); soldiers.push(s);
         });
         g.userData.soldiers = soldiers;
         g.userData.label = label;
         return g;
       }
+
+      /* ---- Fixed positions: artillery, bunker, AA gun ----
+         Each sits on a prepared earth pad (deep skirt so it beds into
+         a slope instead of floating) behind an instanced sandbag arc.
+         userData carries the parts markDestroyed throws around. */
+      function dirtPad(g, r) {
+        var pad = shadowed(new THREE.Mesh(
+          new THREE.CylinderGeometry(r, r * 1.22, 2.8, 18),
+          new THREE.MeshStandardMaterial({ color: 0x5d4f38, roughness: 1 })));
+        pad.position.y = -1.15; g.add(pad);
+        return pad;
+      }
+      function sandbagArc(g, r, a0, a1, rows) {
+        var bagG = new THREE.BoxGeometry(1.5, 0.44, 0.58);
+        var bagM = new THREE.MeshStandardMaterial({ color: 0x77694c, roughness: 1 });
+        var per = Math.max(4, Math.round((a1 - a0) * r / 1.42));
+        var inst = new THREE.InstancedMesh(bagG, bagM, per * rows);
+        inst.castShadow = true; inst.receiveShadow = true;
+        var dummy = new THREE.Object3D(), col = new THREE.Color(), idx = 0;
+        for (var row = 0; row < rows; row++) {
+          for (var i = 0; i < per; i++) {
+            var a = a0 + (a1 - a0) * (i + (row % 2) * 0.5) / per;
+            dummy.position.set(Math.sin(a) * r, 0.24 + row * 0.42, Math.cos(a) * r);
+            dummy.rotation.set((Math.random() - 0.5) * 0.09, a + (Math.random() - 0.5) * 0.08,
+              (Math.random() - 0.5) * 0.09);
+            dummy.scale.setScalar(0.94 + Math.random() * 0.14);
+            dummy.updateMatrix();
+            inst.setMatrixAt(idx, dummy.matrix);
+            col.setHSL(0.1, 0.24, 0.3 + Math.random() * 0.09);
+            inst.setColorAt(idx, col);
+            idx++;
+          }
+        }
+        inst.count = idx;
+        g.add(inst);
+        return inst;
+      }
+      function ammoCrates(g, x, z, n, arr) {
+        var woodM = new THREE.MeshStandardMaterial({ color: 0x5d4630, roughness: 1 });
+        var greenM = new THREE.MeshStandardMaterial({ color: 0x44502f, roughness: 0.9 });
+        for (var i = 0; i < n; i++) {
+          var crate = shadowed(new THREE.Mesh(
+            new THREE.BoxGeometry(1.15, 0.46, 0.58), i % 2 ? woodM : greenM));
+          crate.position.set(x + (i % 2) * 0.24 - 0.12, 0.24 + Math.floor(i / 2) * 0.47,
+            z + (i % 3) * 0.14);
+          crate.rotation.y = (Math.random() - 0.5) * 0.35;
+          g.add(crate); arr.push(crate);
+        }
+      }
+      function buildArtillery(label) {
+        var g = new THREE.Group();
+        dirtPad(g, 6.4);
+        sandbagArc(g, 5.6, -2.35, 2.35, 3);
+        var gunM = new THREE.MeshStandardMaterial({ map: apcCamo, roughness: 0.6, metalness: 0.3 });
+        var steelM = new THREE.MeshStandardMaterial({ color: 0x33362f, roughness: 0.45, metalness: 0.65 });
+        var tyreM2 = new THREE.MeshStandardMaterial({ color: 0x17191a, roughness: 0.95 });
+        /* Carriage: axle, wheels, split trails dug in behind */
+        var axle = shadowed(new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.24, 0.3), steelM));
+        axle.position.set(0, 0.66, 0.35); g.add(axle);
+        var wheels = [];
+        [-1.18, 1.18].forEach(function (ox) {
+          var w = new THREE.Group();
+          var tyre = new THREE.Mesh(new THREE.CylinderGeometry(0.64, 0.64, 0.26, 18), tyreM2);
+          tyre.rotation.z = Math.PI / 2; w.add(tyre);
+          var hub = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.32, 10), gunM);
+          hub.rotation.z = Math.PI / 2; w.add(hub);
+          w.position.set(ox, 0.64, 0.35);
+          w.userData.r = 0.64; w.userData.restY = 0.64;
+          w.traverse(function (m) { m.castShadow = true; });
+          g.add(w); wheels.push(w);
+        });
+        [-1, 1].forEach(function (sd) {
+          var trail = shadowed(new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.3, 3.9), gunM));
+          trail.position.set(sd * 0.82, 0.42, -1.75);
+          trail.rotation.y = sd * 0.24; trail.rotation.x = 0.1;
+          g.add(trail);
+          var spade = shadowed(new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.7, 0.1), steelM));
+          spade.position.set(sd * 1.28, 0.3, -3.55); spade.rotation.x = 0.5; spade.rotation.y = sd * 0.24;
+          g.add(spade);
+        });
+        /* Gun assembly (shield + elevating barrel) — blown clear as
+           one piece when the position is destroyed. */
+        var gun = new THREE.Group(); gun.position.set(0, 0, 0.35); g.add(gun);
+        var shield = shadowed(new THREE.Mesh(new THREE.BoxGeometry(2.35, 1.55, 0.12), gunM));
+        shield.position.set(0, 1.22, 0.62); shield.rotation.x = -0.1; gun.add(shield);
+        [-1, 1].forEach(function (sd) {
+          var wing = shadowed(new THREE.Mesh(new THREE.BoxGeometry(0.85, 1.3, 0.1), gunM));
+          wing.position.set(sd * 1.32, 1.12, 0.34); wing.rotation.y = sd * 0.62; gun.add(wing);
+        });
+        var cradle = shadowed(new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.55, 1.5), steelM));
+        cradle.position.set(0, 1.05, 0); gun.add(cradle);
+        var barrelG = new THREE.Group();
+        barrelG.position.set(0, 1.34, 0.15); barrelG.rotation.x = -0.6;
+        gun.add(barrelG);
+        var barrel = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.125, 4.7, 12), steelM));
+        barrel.rotation.x = Math.PI / 2; barrel.position.z = 2.05; barrelG.add(barrel);
+        var brake = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.55, 10), steelM));
+        brake.rotation.x = Math.PI / 2; brake.position.z = 4.25; barrelG.add(brake);
+        var breech = shadowed(new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.62, 0.95), gunM));
+        breech.position.z = -0.42; barrelG.add(breech);
+        [-0.17, 0.17].forEach(function (ox) {
+          var rec = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 1.9, 8), steelM);
+          rec.rotation.x = Math.PI / 2; rec.position.set(ox, -0.3, 0.85); barrelG.add(rec);
+        });
+        var muzzle = new THREE.Object3D(); muzzle.position.set(0, 0, 4.6); barrelG.add(muzzle);
+        /* Ready ammunition beside the breech */
+        var crates = []; ammoCrates(g, -2.9, -1.5, 5, crates);
+        var shells = [];
+        var shellM = new THREE.MeshStandardMaterial({ color: 0x6a6a42, roughness: 0.4, metalness: 0.55 });
+        var brassM = new THREE.MeshStandardMaterial({ color: 0x9a7a34, roughness: 0.35, metalness: 0.8 });
+        for (var si = 0; si < 6; si++) {
+          var sh = new THREE.Group();
+          var caseM = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.095, 0.52, 9), brassM);
+          caseM.position.y = 0.26; sh.add(caseM);
+          var proj = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.082, 0.42, 9), shellM);
+          proj.position.y = 0.72; sh.add(proj);
+          if (si < 4) sh.position.set(2.35 + (si % 2) * 0.34, 0.02, -1.15 + Math.floor(si / 2) * 0.36);
+          else { sh.position.set(1.7, 0.1, -2.2 + si * 0.3); sh.rotation.z = Math.PI / 2; sh.rotation.y = si; }
+          sh.traverse(function (m) { m.castShadow = true; });
+          g.add(sh); shells.push(sh);
+        }
+        var crew = [];
+        [[1.45, -1.35, -2.2], [-2.15, -0.55, 1.9]].forEach(function (cp) {
+          var s = makeSoldier();
+          s.position.set(cp[0], 0.02, cp[1]); s.rotation.y = cp[2];
+          g.add(s); crew.push(s);
+        });
+        g.userData = { gun: gun, barrel: barrelG, barrelBaseZ: 0.15, wheels: wheels,
+          crates: crates, shells: shells, crew: crew, muzzle: muzzle, recoil: 0, label: label };
+        return g;
+      }
+      function buildBunker(label) {
+        var g = new THREE.Group();
+        dirtPad(g, 5.8);
+        var concM = new THREE.MeshStandardMaterial({ color: 0x8a857a, roughness: 0.95 });
+        var concD = new THREE.MeshStandardMaterial({ color: 0x767165, roughness: 0.97 });
+        var earthM = new THREE.MeshStandardMaterial({ color: 0x5a4c34, roughness: 1 });
+        var berm = shadowed(new THREE.Mesh(new THREE.TorusGeometry(4.1, 1.7, 8, 20), earthM));
+        berm.rotation.x = Math.PI / 2; berm.scale.set(1, 1, 0.42); berm.position.y = -0.15;
+        g.add(berm);
+        var body = shadowed(new THREE.Mesh(new THREE.BoxGeometry(5.2, 2.35, 4.3), concM));
+        body.position.y = 1.18; g.add(body);
+        var face = shadowed(new THREE.Mesh(new THREE.BoxGeometry(5.2, 2.7, 0.75), concD));
+        face.position.set(0, 1.28, 2.05); face.rotation.x = 0.3; g.add(face);
+        /* Roof slab + earth cover toss together */
+        var roofG = new THREE.Group(); roofG.position.y = 2.62; g.add(roofG);
+        var slab = shadowed(new THREE.Mesh(new THREE.BoxGeometry(5.9, 0.55, 5.0), concM));
+        roofG.add(slab);
+        var cover = shadowed(new THREE.Mesh(new THREE.BoxGeometry(5.4, 0.34, 4.5), earthM));
+        cover.position.y = 0.42; roofG.add(cover);
+        var folM2 = new THREE.MeshStandardMaterial({ color: 0x3d4f27, roughness: 1, flatShading: true });
+        [[-2, 1.4], [1.8, -1.2], [0.4, 1.8]].forEach(function (fp) {
+          var blob = new THREE.Mesh(new THREE.IcosahedronGeometry(0.85, 1), folM2);
+          blob.scale.y = 0.45; blob.position.set(fp[0], 0.68, fp[1]); blob.castShadow = true;
+          roofG.add(blob);
+        });
+        var vent = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.9, 8), concD));
+        vent.position.set(-2.1, 0.75, -1.6); roofG.add(vent);
+        /* Firing slit with the machine gun poking out */
+        var slit = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.44, 0.2),
+          new THREE.MeshStandardMaterial({ color: 0x0a0b09, roughness: 1 }));
+        slit.position.set(0, 1.62, 2.42); slit.rotation.x = 0.3; g.add(slit);
+        var mg = new THREE.Group(); mg.position.set(0.45, 1.56, 2.35); g.add(mg);
+        var mgBody = shadowed(new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.3, 0.95),
+          new THREE.MeshStandardMaterial({ color: 0x2c2f2a, roughness: 0.5, metalness: 0.6 })));
+        mg.add(mgBody);
+        var mgBarrel = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.05, 1.45, 8),
+          mgBody.material));
+        mgBarrel.rotation.x = Math.PI / 2 - 0.06; mgBarrel.position.z = 1.05; mg.add(mgBarrel);
+        var door = new THREE.Mesh(new THREE.BoxGeometry(1.0, 1.9, 0.14),
+          new THREE.MeshStandardMaterial({ color: 0x3a3d38, roughness: 0.8, metalness: 0.4 }));
+        door.position.set(-1.3, 0.98, -2.18); g.add(door);
+        var mast = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.05, 3.6, 5),
+          new THREE.MeshStandardMaterial({ color: 0x2c2f31, roughness: 0.6, metalness: 0.6 }));
+        mast.position.set(2.45, 3.4, -1.9); g.add(mast);
+        sandbagArc(g, 4.75, -1.25, 1.25, 3);
+        g.userData = { roof: roofG, mg: mg, slitLocal: new THREE.Vector3(0.45, 1.56, 3.6),
+          label: label };
+        return g;
+      }
+      function buildAA(label) {
+        var g = new THREE.Group();
+        dirtPad(g, 4.7);
+        sandbagArc(g, 4.05, -2.75, 2.75, 2);
+        var gunM = new THREE.MeshStandardMaterial({ map: apcCamo, roughness: 0.6, metalness: 0.3 });
+        var steelM = new THREE.MeshStandardMaterial({ color: 0x33362f, roughness: 0.45, metalness: 0.65 });
+        var ped = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.85, 0.85, 12), gunM));
+        ped.position.y = 0.44; g.add(ped);
+        var wheels = [];
+        [-1.05, 1.05].forEach(function (ox) {
+          var w = new THREE.Group();
+          var tyre = new THREE.Mesh(new THREE.CylinderGeometry(0.44, 0.44, 0.2, 16),
+            new THREE.MeshStandardMaterial({ color: 0x17191a, roughness: 0.95 }));
+          tyre.rotation.z = Math.PI / 2; w.add(tyre);
+          var hub = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.26, 8), gunM);
+          hub.rotation.z = Math.PI / 2; w.add(hub);
+          w.position.set(ox, 0.44, -0.55);
+          w.userData.r = 0.44; w.userData.restY = 0.44;
+          w.traverse(function (m) { m.castShadow = true; });
+          g.add(w); wheels.push(w);
+        });
+        /* Yawing mount with twin autocannon that tracks the drone */
+        var yawG = new THREE.Group(); yawG.position.y = 0.88; g.add(yawG);
+        var carriage = shadowed(new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.5, 1.7), gunM));
+        carriage.position.y = 0.18; yawG.add(carriage);
+        [-0.52, 0.52].forEach(function (ox) {
+          var seat = shadowed(new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.1, 0.46), steelM));
+          seat.position.set(ox, 0.42, -0.95); yawG.add(seat);
+          var back = shadowed(new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.55, 0.09), steelM));
+          back.position.set(ox, 0.72, -1.18); yawG.add(back);
+        });
+        var pitchG = new THREE.Group(); pitchG.position.set(0, 0.62, 0.25);
+        pitchG.rotation.x = -0.55; yawG.add(pitchG);
+        [-0.19, 0.19].forEach(function (ox) {
+          var recv = shadowed(new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.34, 1.15), gunM));
+          recv.position.set(ox, 0, 0.1); pitchG.add(recv);
+          var barrel = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.06, 2.7, 9), steelM));
+          barrel.rotation.x = Math.PI / 2; barrel.position.set(ox, 0.06, 1.85); pitchG.add(barrel);
+          var muzzleB = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.34, 8), steelM));
+          muzzleB.rotation.x = Math.PI / 2; muzzleB.position.set(ox, 0.06, 3.05); pitchG.add(muzzleB);
+        });
+        var shieldAA = shadowed(new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.95, 0.09), gunM));
+        shieldAA.position.set(0, -0.08, 0.78); shieldAA.rotation.x = -0.16; pitchG.add(shieldAA);
+        var sight = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.025, 6, 18), steelM);
+        sight.position.set(0, 0.48, 0.55); pitchG.add(sight);
+        var crates = []; ammoCrates(g, 2.5, -1.7, 4, crates); ammoCrates(g, -2.6, -1.2, 3, crates);
+        var crew = [];
+        [[-0.85, -1.75, 0.4], [0.95, -1.6, -0.5]].forEach(function (cp) {
+          var s = makeSoldier();
+          s.position.set(cp[0], 0.02, cp[1]); s.rotation.y = cp[2];
+          g.add(s); crew.push(s);
+        });
+        g.userData = { yaw: yawG, pitch: pitchG, mount: yawG, wheels: wheels,
+          crates: crates, crew: crew, label: label };
+        return g;
+      }
       var usedSpots = [];
+      /* Mobile targets stay on drivable ground for the map: the valley
+         floor in the mountains, dry land on the coast. */
+      function spotAllowed(x, z) {
+        if (Math.hypot(x - PAD.x, z - PAD.z) < 55) return false;
+        if (Math.abs(z - RIVER_Z) < 22) return false;
+        if (Math.hypot(x - 128, z + 58) < 46) return false;
+        if (state.map === 'COAST' && x < -82) return false;
+        if (state.map === 'MOUNTAIN' && Math.abs(x) > 150) return false;
+        return true;
+      }
       function randomSpot(minD, roadPref) {
-        for (var tries = 0; tries < 60; tries++) {
+        for (var tries = 0; tries < 80; tries++) {
           var x, z;
           if (roadPref && Math.random() < 0.6) { x = (Math.random() - 0.5) * 10; z = (Math.random() - 0.5) * 560; }
           else { x = (Math.random() - 0.5) * 560; z = (Math.random() - 0.5) * 560; }
-          if (Math.hypot(x - PAD.x, z - PAD.z) < 55) continue;
-          if (Math.abs(z - RIVER_Z) < 22) continue;
-          if (Math.hypot(x - 128, z + 58) < 46) continue;
+          if (!spotAllowed(x, z)) continue;
           var ok = true;
           for (var i = 0; i < usedSpots.length; i++) if (Math.hypot(x - usedSpots[i][0], z - usedSpots[i][1]) < minD) { ok = false; break; }
           if (ok) { usedSpots.push([x, z]); return { x: x, z: z }; }
         }
-        return { x: (Math.random() - 0.5) * 400, z: (Math.random() - 0.5) * 400 };
+        return { x: 60 + Math.random() * 120, z: (Math.random() - 0.5) * 300 };
+      }
+      /* Fixed positions need reasonably level ground (the dirt pad
+         absorbs the rest) and map-specific zones: slope benches in
+         the mountains, the dune line on the coast. */
+      function fixedSpot(minD, zone) {
+        for (var tries = 0; tries < 160; tries++) {
+          var x, z;
+          if (zone === 'SLOPE') {                                    // mountain benches
+            x = (70 + Math.random() * 165) * (Math.random() < 0.5 ? -1 : 1);
+            z = (Math.random() - 0.5) * 520;
+          } else if (zone === 'BEACH') {                             // coast dune line
+            x = -76 + Math.random() * 38;
+            z = (Math.random() - 0.5) * 500;
+          } else if (zone === 'INLAND') {
+            x = -30 + Math.random() * 290;
+            z = (Math.random() - 0.5) * 540;
+          } else {
+            x = (Math.random() - 0.5) * 540;
+            z = (Math.random() - 0.5) * 540;
+          }
+          if (Math.hypot(x - PAD.x, z - PAD.z) < 62) continue;
+          if (Math.abs(z - RIVER_Z) < 26) continue;
+          if (Math.hypot(x - 128, z + 58) < 52) continue;
+          if (Math.abs(x) < 15 || Math.abs(z) < 15) continue;        // keep roads clear
+          if (state.map === 'COAST' && x < -82) continue;
+          if (slopeAt(x, z) > 0.42) continue;
+          var ok = true;
+          for (var i = 0; i < usedSpots.length; i++) if (Math.hypot(x - usedSpots[i][0], z - usedSpots[i][1]) < minD) { ok = false; break; }
+          if (ok) { usedSpots.push([x, z]); return { x: x, z: z }; }
+        }
+        var fx = 90 + Math.random() * 80, fz = (Math.random() - 0.5) * 300;
+        usedSpots.push([fx, fz]);
+        return { x: fx, z: fz };
       }
       function spawnTargets() {
         clearBattlefieldFx();
         targets.forEach(function (t) { scene.remove(t.mesh); });
         targets.length = 0; usedSpots = [];
         state.kills = 0; state.victory = false;
+        var map = state.map;
         var tankNames = ['T-72 主戰坦克', 'T-80 主戰坦克', 'T-64 主戰坦克', 'T-72B3 坦克', 'T-90 坦克'];
         var apcNames = ['BTR-82A 裝甲車', 'BMP-2 步兵戰車', 'BTR-80 裝甲車', 'MT-LB 裝甲車'];
         var infNames = ['步兵班 · 林地', '步兵班 · 道路旁', '步兵班 · 田野', '步兵班 · 河岸', '步兵班 · 村莊外圍'];
-        var i, s;
-        for (i = 0; i < 5; i++) { s = randomSpot(42, true); registerTarget(buildTank(tankNames[i]), s.x, s.z, 'TANK', tankNames[i], 5.2, 2.2 + Math.random() * 1.8, Math.random() * 6.3); }
-        for (i = 0; i < 4; i++) { s = randomSpot(42, true); registerTarget(buildAPC(apcNames[i]), s.x, s.z, 'APC', apcNames[i], 4.6, 3.4 + Math.random() * 2.2, Math.random() * 6.3); }
-        for (i = 0; i < 5; i++) { s = randomSpot(38, false); registerTarget(buildInfantry(infNames[i]), s.x, s.z, 'INF', infNames[i], 3.4, 1.1 + Math.random() * 0.7, Math.random() * 6.3); }
-        var houseSpots = [[96, 8], [196, -118], [-168, 96], [-96, -236]];
+        var artyNames = ['D-30 榴彈砲陣地', '2S1 自走砲陣地', 'Msta-B 砲陣地'];
+        var bunkerNames = ['機槍碉堡', '混凝土碉堡', '海岸碉堡'];
+        var aaNames = ['ZU-23-2 防空砲', 'ZPU-4 防空砲'];
+        /* Per-map order of battle, 22 targets each: armour rules the
+           plain, guns and bunkers hold the mountains and the beach. */
+        var comp = map === 'MOUNTAIN' ? { tank: 3, apc: 3, inf: 5, house: 3, arty: 3, bunker: 3, aa: 2 }
+                 : map === 'COAST'    ? { tank: 4, apc: 4, inf: 4, house: 3, arty: 2, bunker: 3, aa: 2 }
+                 :                      { tank: 5, apc: 4, inf: 4, house: 4, arty: 2, bunker: 2, aa: 1 };
+        var i, s, t;
+        for (i = 0; i < comp.tank; i++) { s = randomSpot(42, true); registerTarget(buildTank(tankNames[i]), s.x, s.z, 'TANK', tankNames[i], 5.2, 2.2 + Math.random() * 1.8, Math.random() * 6.3); }
+        for (i = 0; i < comp.apc; i++) { s = randomSpot(42, true); registerTarget(buildAPC(apcNames[i]), s.x, s.z, 'APC', apcNames[i], 4.6, 3.4 + Math.random() * 2.2, Math.random() * 6.3); }
+        for (i = 0; i < comp.inf; i++) { s = randomSpot(38, false); registerTarget(buildInfantry(infNames[i]), s.x, s.z, 'INF', infNames[i], 3.4, 1.1 + Math.random() * 0.7, Math.random() * 6.3); }
+        var houseSpots = map === 'PLAIN' ? [[96, 8], [196, -118], [-168, 96], [-96, -236]]
+                       : map === 'COAST' ? [[96, 8], [196, -118], [64, 152]]
+                       :                   [[96, 8], [150, -118], [-118, 64]];
         var houseNames = ['指揮所建築', '彈藥庫房', '通訊站建築', '補給倉庫'];
-        for (i = 0; i < 4; i++) {
+        for (i = 0; i < comp.house; i++) {
           var hm = buildHouseMesh(10, 6.4, 9, 0xa79b7e, 0x5f4a3a);
+          usedSpots.push(houseSpots[i]);
           registerTarget(hm, houseSpots[i][0], houseSpots[i][1], 'HOUSE', houseNames[i], 7.5, 0, (i * 0.9) % 1.4 - 0.7);
+        }
+        for (i = 0; i < comp.arty; i++) {
+          s = fixedSpot(52, map === 'MOUNTAIN' ? 'SLOPE' : map === 'COAST' ? 'INLAND' : 'ANY');
+          t = registerTarget(buildArtillery(artyNames[i]), s.x, s.z, 'ARTY', artyNames[i], 5.6, 0,
+            (Math.random() - 0.5) * 0.9);                            // barrels toward the pad side
+          t.fireCd = 5 + Math.random() * 6;
+        }
+        for (i = 0; i < comp.bunker; i++) {
+          s = fixedSpot(52, map === 'MOUNTAIN' ? 'SLOPE' : map === 'COAST' ? 'BEACH' : 'ANY');
+          /* Slit faces the threat: the valley, the sea, or the pad. */
+          var face = map === 'MOUNTAIN' ? -Math.sign(s.x || 1) * Math.PI / 2
+                   : map === 'COAST' ? -Math.PI / 2
+                   : Math.atan2(PAD.x - s.x, PAD.z - s.z);
+          t = registerTarget(buildBunker(bunkerNames[i]), s.x, s.z, 'BUNKER', bunkerNames[i], 5.2, 0,
+            face + (Math.random() - 0.5) * 0.35);
+          t.fireCd = 2 + Math.random() * 3;
+        }
+        for (i = 0; i < comp.aa; i++) {
+          s = fixedSpot(52, map === 'MOUNTAIN' ? 'SLOPE' : map === 'COAST' ? 'INLAND' : 'ANY');
+          t = registerTarget(buildAA(aaNames[i]), s.x, s.z, 'AA', aaNames[i], 4.4, 0, Math.random() * 6.3);
+          t.fireCd = 3 + Math.random() * 4;
         }
         state.totalTargets = targets.length;
       }
@@ -1916,9 +2475,11 @@
         playExplosion(big);
         var groundY = terrainH(pos.x, pos.z);
         var aboveGround = pos.y - groundY;
-        var dirtAmt = kind === 'HOUSE' ? 0.45 : kind === 'INF' ? 1.3 : 1;
+        var dirtAmt = kind === 'HOUSE' ? 0.45 : kind === 'INF' ? 1.3
+                    : kind === 'BUNKER' ? 0.85 : kind === 'ARTY' ? 1.15 : 1;
         if (aboveGround > 7) dirtAmt *= 0.22;         // airburst: little dirt
-        var sparkAmt = kind === 'HOUSE' ? 0.55 : kind === 'INF' ? 0.5 : 1;
+        var sparkAmt = kind === 'HOUSE' ? 0.55 : kind === 'INF' ? 0.5
+                     : kind === 'BUNKER' ? 0.6 : 1;
 
         /* Flash + light + camera auto-exposure kick */
         spawnFlash(pos, 11 * S, 22 * S, 0.14, 0.55, 0xffe2ae);
@@ -2043,6 +2604,7 @@
           var mat = chunkMats.char;
           var pick = Math.random();
           if (kind === 'HOUSE') mat = pick < 0.42 ? chunkMats.wood : pick < 0.75 ? chunkMats.concrete : chunkMats.char;
+          else if (kind === 'BUNKER') mat = pick < 0.62 ? chunkMats.concrete : pick < 0.85 ? chunkMats.dirt : chunkMats.char;
           else if (kind === 'INF' || kind === 'ground') mat = pick < 0.55 ? chunkMats.dirt : chunkMats.char;
           else mat = pick < 0.42 ? chunkMats.metal : chunkMats.char;
           spawnChunk(pos.x, pos.y, pos.z,
@@ -2203,6 +2765,57 @@
         core.renderOrder = 5;
         scene.add(core); scorchMarks.push(core);
       }
+      /* Gun crew caught in the blast: blood mist, limbs torn off,
+         body thrown clear — same treatment as the infantry. */
+      function crewKill(s, t) {
+        var wp = new THREE.Vector3();
+        s.getWorldPosition(wp);
+        var ox = wp.x - t.pos.x, oz = wp.z - t.pos.z;
+        var ol = Math.max(0.7, Math.hypot(ox, oz));
+        var dirX = ox / ol, dirZ = oz / ol;
+        var parts = s.userData.parts || {};
+        bloodBurst(wp.x, wp.y + 1.2, wp.z, dirX, dirZ, 1.25);
+        [parts.torso, parts.vest].forEach(function (m) {
+          if (m) { m.material = m.material.clone(); m.material.color.setHex(0x2e0a08); }
+        });
+        var limbs = [parts.armL, parts.armR, parts.legL, parts.legR]
+          .filter(function (m) { return !!m; });
+        var nLimb = 1 + (Math.random() < 0.6 ? 1 : 0);
+        for (var li = 0; li < nLimb && limbs.length; li++) {
+          var limb = limbs.splice(Math.random() * limbs.length | 0, 1)[0];
+          var la = Math.random() * 6.283;
+          tossPart(limb,
+            dirX * (4 + Math.random() * 5) + Math.cos(la) * 2.6,
+            5.5 + Math.random() * 5,
+            dirZ * (4 + Math.random() * 5) + Math.sin(la) * 2.6,
+            0.13, { x: (Math.random() < 0.5 ? 1 : -1) * Math.PI / 2,
+                    y: Math.random() * 6.283, z: (Math.random() - 0.5) * 0.8 },
+            0.3, { trail: 'blood', spin: 1.7 });
+        }
+        if (parts.helmet && Math.random() < 0.8) {
+          tossPart(parts.helmet, dirX * (5 + Math.random() * 5), 7 + Math.random() * 4,
+            dirZ * (5 + Math.random() * 5), 0.16,
+            { x: Math.random() * 3, y: Math.random() * 6.283, z: Math.random() * 3 },
+            0.25, { spin: 1.8 });
+        }
+        if (parts.rifle && Math.random() < 0.85) {
+          tossPart(parts.rifle, dirX * (4.5 + Math.random() * 5), 6 + Math.random() * 4,
+            dirZ * (4.5 + Math.random() * 5), 0.1,
+            { x: Math.PI / 2, y: Math.random() * 6.283, z: 0 }, 0.25, { spin: 1.9 });
+        }
+        limbs.forEach(function (m) {
+          m.rotation.set((Math.random() - 0.5) * 2.6, 0, (Math.random() - 0.5) * 2.2);
+        });
+        var bvx = dirX * (5.5 + Math.random() * 4.5), bvz = dirZ * (5.5 + Math.random() * 4.5);
+        var bvy = 6.5 + Math.random() * 4;
+        tossPart(s, bvx, bvy, bvz, 0.34,
+          { x: (Math.random() < 0.5 ? 1 : -1) * Math.PI / 2,
+            y: Math.random() * 6.283, z: (Math.random() - 0.5) * 0.7 },
+          0.55, { trail: 'blood', spin: 1.35 });
+        var flightT = (bvy + Math.sqrt(bvy * bvy + 32)) / 16;
+        bloodPool(wp.x + bvx * flightT * 0.88, wp.z + bvz * flightT * 0.88,
+          0.85 + Math.random() * 0.55);
+      }
       function markDestroyed(t) {
         if (t.destroyed) return;
         t.destroyed = true; t.speed = 0;
@@ -2215,14 +2828,15 @@
         /* Charred but still readable: at 0.22 the flying turret was a
            black silhouette lost inside the smoke, which is why the
            wreck read as "just on fire, no parts came off". */
-        charMesh(t.mesh, t.type === 'HOUSE' ? 0.42 : t.type === 'INF' ? 0.82 : 0.46);
+        charMesh(t.mesh, t.type === 'HOUSE' ? 0.42 : t.type === 'INF' ? 0.82
+                       : t.type === 'BUNKER' ? 0.56 : 0.46);
         var baseY = t.mesh.position.y;
         var fx = Math.sin(t.heading), fz = Math.cos(t.heading);   // forward
         var sx = fz, sz = -fx;                                     // side
         var i;
-        /* Neighbours rock on their suspension from the blast wave */
+        /* Neighbouring vehicles rock on their suspension */
         targets.forEach(function (o) {
-          if (o === t || o.destroyed || o.type === 'INF') return;
+          if (o === t || o.destroyed || (o.type !== 'TANK' && o.type !== 'APC')) return;
           var d = Math.hypot(o.pos.x - t.pos.x, o.pos.z - t.pos.z);
           if (d < 19) {
             rockers.push({ mesh: o.mesh, t: 0, amp: 0.014 + 0.04 * (1 - d / 19),
@@ -2356,6 +2970,93 @@
           } else {
             scheduleCookoffs(t.pos.x, baseY + 2.6, t.pos.z, 1 + (Math.random() * 2 | 0), 0.25, baseY + 3);
           }
+        } else if (t.type === 'ARTY') {
+          /* Wheels, ready shells and crates blown clear; the crew is
+             thrown from the pit; then the stacked ammunition goes up
+             in a delayed secondary that launches the whole gun. */
+          var aud = t.mesh.userData;
+          ejectParts(t, aud.wheels, 2, 8, 7, 0.64, { roll: true, dust: 0.8 });
+          ejectParts(t, aud.shells, 5, 10, 9, 0.12, { trail: 'fire', dust: 0.4, spin: 1.8 });
+          ejectParts(t, aud.crates, 4, 9, 8, 0.24, { trail: 'fire', dust: 0.7, spin: 1.6 });
+          (aud.crew || []).forEach(function (s) { crewKill(s, t); });
+          bloodPool(t.pos.x + fx * 1.5, t.pos.z + fz * 1.5, 1.2);
+          igniteFire(t.pos.x, baseY + 1.1, t.pos.z, 1.7, 1.25, 34, true);
+          igniteFire(t.pos.x - fx * 2.6, baseY + 0.5, t.pos.z - fz * 2.6, 1.3, 0.8, 26, true);
+          var gunAssy = aud.gun;
+          pendingParts.push({ t: 0.55 + Math.random() * 0.4, fn: function () {
+            spawnExplosion(new THREE.Vector3(t.pos.x, baseY + 1.4, t.pos.z), true, 'ARTY');
+            fireCookoff({ x: t.pos.x, y: baseY + 1.6, z: t.pos.z, scale: 1.9, jet: true });
+            ejectParts(t, aud.shells, 3, 12, 11, 0.12, { trail: 'fire', dust: 0.4, spin: 1.9 });
+            ejectParts(t, aud.crates, 3, 11, 10, 0.24, { trail: 'fire', dust: 0.7, spin: 1.7 });
+            if (gunAssy && gunAssy.parent) {
+              var gside = Math.random() < 0.5 ? -1 : 1;
+              tossPart(gunAssy,
+                sx * gside * (2.6 + Math.random() * 3) - fx * (1.5 + Math.random() * 2),
+                12.5 + Math.random() * 4,
+                sz * gside * (2.6 + Math.random() * 3) - fz * (1.5 + Math.random() * 2),
+                0.75, { x: Math.PI * (0.8 + Math.random() * 0.4), y: Math.random() * 6.283, z: 0 },
+                1.6, { trail: 'fire', spin: 1.2 });
+            }
+            scheduleCookoffs(t.pos.x, baseY + 1.4, t.pos.z, 4, 0.9, baseY + 1.8);
+          } });
+        } else if (t.type === 'BUNKER') {
+          /* Roof slab heaved off, MG ripped out of the slit, concrete
+             rubble spilled, fire jetting from the slit and the roof. */
+          var bud = t.mesh.userData;
+          if (bud.roof && bud.roof.parent) {
+            tossPart(bud.roof, sx * (1.6 + Math.random() * 2.2) - fx * 1.2,
+              6.5 + Math.random() * 2.5,
+              sz * (1.6 + Math.random() * 2.2) - fz * 1.2,
+              1.15, { x: 0.5 + Math.random() * 0.7, y: t.heading + (Math.random() - 0.5) * 0.9,
+                z: (Math.random() - 0.5) * 0.6 }, 3.4, { spin: 0.8 });
+          }
+          if (bud.mg && bud.mg.parent) {
+            tossPart(bud.mg, fx * (6 + Math.random() * 4) + sx * (Math.random() - 0.5) * 4,
+              7 + Math.random() * 3.5,
+              fz * (6 + Math.random() * 4) + sz * (Math.random() - 0.5) * 4,
+              0.18, { x: Math.PI / 2, y: Math.random() * 6.283, z: 0 }, 0.5,
+              { trail: 'fire', spin: 1.7 });
+          }
+          for (i = 0; i < 15; i++) {
+            var ba = Math.random() * 6.283, br = 3.4 + Math.random() * 3.4;
+            var bx2 = t.pos.x + Math.cos(ba) * br, bz2 = t.pos.z + Math.sin(ba) * br;
+            spawnChunk(bx2, terrainH(bx2, bz2) + 0.4, bz2,
+              Math.cos(ba) * (2 + Math.random() * 3.5), 3 + Math.random() * 4,
+              Math.sin(ba) * (2 + Math.random() * 3.5),
+              0.6 + Math.random() * 1.5, 0.4 + Math.random() * 0.8, 0.6 + Math.random() * 1.5,
+              Math.random() < 0.7 ? chunkMats.concrete : chunkMats.dirt, 999, true);
+          }
+          igniteFire(t.pos.x, baseY + 2.5, t.pos.z, 2.0, 1.35, 40, true);
+          igniteFire(t.pos.x + fx * 2.7, baseY + 1.6, t.pos.z + fz * 2.7, 0.95, 0.9, 30, true);
+          igniteFire(t.pos.x, baseY + 0.4, t.pos.z, 2.6, 0.5, 26, true);
+          bloodPool(t.pos.x + fx * 3.4, t.pos.z + fz * 3.4, 1.0);
+          scheduleCookoffs(t.pos.x, baseY + 2.2, t.pos.z, 3, 0.5, baseY + 2.6);
+          hullHop(t, 0.07, (Math.random() < 0.5 ? -1 : 1) * 0.045, (Math.random() - 0.5) * 0.04, 0.15, 1.0);
+        } else if (t.type === 'AA') {
+          /* Mount and twin barrels torn off together, ammo boxes and
+             wheels scattered, crew thrown, ammo cook-off jets. */
+          var aaud = t.mesh.userData;
+          ejectParts(t, aaud.wheels, 2, 8.5, 7, 0.44, { roll: true, dust: 0.7 });
+          ejectParts(t, aaud.crates, 5, 10, 9, 0.24, { trail: 'fire', dust: 0.6, spin: 1.7 });
+          (aaud.crew || []).forEach(function (s) { crewKill(s, t); });
+          igniteFire(t.pos.x, baseY + 1.2, t.pos.z, 1.35, 1.05, 30, true);
+          igniteFire(t.pos.x, baseY + 0.3, t.pos.z, 2.0, 0.5, 20, true);
+          var mount = aaud.mount;
+          pendingParts.push({ t: 0.4 + Math.random() * 0.3, fn: function () {
+            fireCookoff({ x: t.pos.x, y: baseY + 1.5, z: t.pos.z, scale: 1.55, jet: true });
+            spawnFlash(new THREE.Vector3(t.pos.x, baseY + 1.5, t.pos.z), 7, 15, 0.2, 0.65, 0xffe2ae);
+            ejectParts(t, aaud.crates, 3, 11, 10, 0.24, { trail: 'fire', dust: 0.6, spin: 1.8 });
+            if (mount && mount.parent) {
+              var aside2 = Math.random() < 0.5 ? -1 : 1;
+              tossPart(mount,
+                sx * aside2 * (2.8 + Math.random() * 3.2) + fx * (Math.random() - 0.5) * 3,
+                13 + Math.random() * 4,
+                sz * aside2 * (2.8 + Math.random() * 3.2) + fz * (Math.random() - 0.5) * 3,
+                0.65, { x: Math.PI, y: Math.random() * 6.283, z: 0 }, 1.3,
+                { trail: 'fire', spin: 1.35 });
+            }
+            scheduleCookoffs(t.pos.x, baseY + 1.4, t.pos.z, 3, 0.85, baseY + 1.6);
+          } });
         } else { /* INF: blood mist, bodies thrown, limbs torn off */
           var soldiers = t.mesh.userData.soldiers || [];
           bloodBurst(t.pos.x, baseY + 1.15, t.pos.z, 0, 0, 1.7);
@@ -2429,7 +3130,8 @@
         var killed = [];
         targets.forEach(function (t) {
           if (t.destroyed) return;
-          var r = t.type === 'HOUSE' ? rHouse : rVehicle;
+          var r = (t.type === 'HOUSE' || t.type === 'BUNKER' || t.type === 'ARTY')
+            ? rHouse : rVehicle;
           var d = Math.hypot(t.pos.x - pos.x, t.pos.z - pos.z);
           var dy = Math.abs(t.pos.y - pos.y);
           if (d < r && dy < r + 6) killed.push(t);
@@ -2761,6 +3463,13 @@
         tracers.push({ mesh: m, vel: dir.multiplyScalar(150), life: 0, max: dist / 150 + 0.25 });
         playSnap();
       }
+      function damageDrone(amount) {
+        if (state.detonated) return;
+        state.damage = Math.min(100, state.damage + amount);
+        state.hitFlash = 1;
+        if (!REDUCED) state.shake = Math.min(1, state.shake + 0.3);
+        if (state.damage >= 100) triggerDetonation('機體遭防空火力擊毀');
+      }
 
       /* ---------------- Drone physics ---------------- */
       var drone = {
@@ -2930,27 +3639,79 @@
             state.shake = 0; // steady, clear rotating BDA view
           }
         }
-        // --- enemy fire ---
+        // --- enemy fire: each type fights differently ---
         if (!state.onPad && !state.detonated && state.inField) {
           state.underFire = Math.max(0, state.underFire - dt);
           targets.forEach(function (t) {
             if (t.destroyed || t.type === 'HOUSE' || t.type === 'INF') return;
             var d = t.pos.distanceTo(drone.pos);
             t.fireCd -= dt;
-            if (d < 200 && t.fireCd <= 0) {
+            if (t.fireCd > 0) return;
+            var lead, from, hitChance;
+            if (t.type === 'ARTY') {
+              /* Howitzer salvo: muzzle blast and recoil, then an
+                 airburst walks toward the drone a second later. */
+              if (d > 390) return;
+              t.fireCd = 7 + Math.random() * 5;
+              from = new THREE.Vector3();
+              t.mesh.userData.muzzle.getWorldPosition(from);
+              t.mesh.userData.recoil = 1;
+              spawnFlash(from, 6, 13, 0.16, 0.8, 0xffd9a0);
+              spawnPuff(from, { color: 0x9a9484, size: 2.6, life: 2.6, opacity: 0.5,
+                vel: new THREE.Vector3(Math.sin(t.heading) * 5, 2.2, Math.cos(t.heading) * 5), grow: 3.4 });
+              playPop(1.9, from);
+              var burst = drone.pos.clone().addScaledVector(drone.vel, 0.85);
+              burst.x += (Math.random() - 0.5) * 22;
+              burst.y += (Math.random() - 0.5) * 9;
+              burst.z += (Math.random() - 0.5) * 22;
+              fireTracer(from, burst);
+              state.underFire = 1.6;
+              pendingParts.push({ t: Math.max(0.45, d / 210), fn: function () {
+                if (!state.inField || state.detonated) return;
+                spawnExplosion(burst, false, 'ground');
+                var bd = drone.pos.distanceTo(burst);
+                if (bd < 9) damageDrone(5 + (9 - bd) * 1.1);
+                else if (bd < 17 && !REDUCED) state.shake = Math.min(1, state.shake + 0.22);
+              } });
+            } else if (t.type === 'AA') {
+              /* Twin autocannon burst, barrels already tracking */
+              if (d > 250) return;
+              t.fireCd = 2.1 + Math.random() * 1.5;
+              from = t.pos.clone(); from.y += 2.1;
+              for (var bi = 0; bi < 4; bi++) {
+                lead = drone.pos.clone().addScaledVector(drone.vel, d / 150 * 0.75);
+                lead.x += (Math.random() - 0.5) * 6; lead.y += (Math.random() - 0.5) * 3.6;
+                lead.z += (Math.random() - 0.5) * 6;
+                fireTracer(from, lead);
+              }
+              spawnFlash(from, 3.2, 6.5, 0.1, 0.65, 0xffd9a0);
+              state.underFire = 1.4;
+              hitChance = THREE.MathUtils.clamp(0.4 - d / 620 - drone.vel.length() / 240, 0.05, 0.34);
+              if (Math.random() < hitChance) damageDrone(4 + Math.random() * 7);
+            } else if (t.type === 'BUNKER') {
+              /* Machine gun from the firing slit, short frequent bursts */
+              if (d > 185) return;
+              t.fireCd = 0.95 + Math.random() * 0.8;
+              from = t.mesh.localToWorld(t.mesh.userData.slitLocal.clone());
+              lead = drone.pos.clone().addScaledVector(drone.vel, d / 150 * 0.7);
+              lead.x += (Math.random() - 0.5) * 8; lead.y += (Math.random() - 0.5) * 4.5;
+              lead.z += (Math.random() - 0.5) * 8;
+              fireTracer(from, lead);
+              spawnFlash(from, 1.8, 3.6, 0.08, 0.6, 0xffd9a0);
+              state.underFire = 1.2;
+              hitChance = THREE.MathUtils.clamp(0.2 - d / 900 - drone.vel.length() / 300, 0.02, 0.16);
+              if (Math.random() < hitChance) damageDrone(3 + Math.random() * 5);
+            } else {
+              /* Tank / APC roof gun */
+              if (d > 200) return;
               t.fireCd = 1.6 + Math.random() * 2.6;
-              var from = t.pos.clone(); from.y += t.type === 'TANK' ? 2.4 : 2.8;
-              var lead = drone.pos.clone().addScaledVector(drone.vel, d / 150 * 0.7);
+              from = t.pos.clone(); from.y += t.type === 'TANK' ? 2.4 : 2.8;
+              lead = drone.pos.clone().addScaledVector(drone.vel, d / 150 * 0.7);
               lead.x += (Math.random() - 0.5) * 7; lead.y += (Math.random() - 0.5) * 4; lead.z += (Math.random() - 0.5) * 7;
               fireTracer(from, lead);
               state.underFire = 1.4;
-              var hitChance = THREE.MathUtils.clamp(0.34 - d / 700 - drone.vel.length() / 260, 0.04, 0.3);
-              if (Math.random() < hitChance) {
-                state.damage = Math.min(100, state.damage + 5 + Math.random() * 9);
-                state.hitFlash = 1;
-                if (!REDUCED) state.shake = Math.min(1, state.shake + 0.3);
-                if (state.damage >= 100) triggerDetonation('機體遭防空火力擊毀');
-              }
+              hitChance = THREE.MathUtils.clamp(0.34 - d / 700 - drone.vel.length() / 260, 0.04, 0.3);
+              if (Math.random() < hitChance) damageDrone(5 + Math.random() * 9);
             }
           });
         }
@@ -2959,9 +3720,43 @@
       function updateTargets(dt, tNow) {
         targets.forEach(function (t) {
           if (t.destroyed) return;
-          if (t.type === 'HOUSE') return;
+          if (t.type === 'HOUSE' || t.type === 'BUNKER') return;
+          if (t.type === 'ARTY') {
+            /* Barrel recoils into the cradle and runs back out */
+            var ud = t.mesh.userData;
+            if (ud.recoil > 0) {
+              ud.recoil = Math.max(0, ud.recoil - dt * 1.5);
+              var rk = Math.sin(Math.min(1, ud.recoil) * Math.PI * 0.5);
+              ud.barrel.position.z = ud.barrelBaseZ - rk * 0.55;
+            }
+            return;
+          }
+          if (t.type === 'AA') {
+            /* Twin barrels track the drone; idle scan when it's down */
+            var au = t.mesh.userData;
+            var adx = drone.pos.x - t.pos.x, adz = drone.pos.z - t.pos.z;
+            var ady = drone.pos.y - (t.pos.y + 1.4);
+            var adist = Math.hypot(adx, adz);
+            if (state.inField && !state.onPad && !state.detonated && adist < 300) {
+              var wantYaw = Math.atan2(adx, adz) - t.heading;
+              var dyaw = ((wantYaw - au.yaw.rotation.y + Math.PI * 3) % (Math.PI * 2) - Math.PI);
+              au.yaw.rotation.y += dyaw * Math.min(1, dt * 2.6);
+              var wantPitch = -THREE.MathUtils.clamp(Math.atan2(ady, Math.max(6, adist)), -0.12, 1.15);
+              au.pitch.rotation.x += (wantPitch - au.pitch.rotation.x) * Math.min(1, dt * 2.6);
+            } else {
+              au.yaw.rotation.y = Math.sin(tNow * 0.35 + t.phase) * 1.15;
+              au.pitch.rotation.x = -0.55 + Math.sin(tNow * 0.23 + t.phase * 2) * 0.16;
+            }
+            return;
+          }
           if (t.type === 'INF') {
             t.heading += dt * 0.14;
+            var ix = t.mesh.position.x, iz = t.mesh.position.z;
+            if (Math.abs(ix) > 320 || Math.abs(iz) > 320 ||
+                (state.map === 'COAST' && ix < -74) ||
+                (state.map === 'MOUNTAIN' && Math.abs(ix) > 190)) {
+              t.heading += dt * 1.6;                                 // steer back to dry / low ground
+            }
             t.mesh.position.x += Math.sin(t.heading) * t.speed * dt;
             t.mesh.position.z += Math.cos(t.heading) * t.speed * dt;
             t.mesh.rotation.y = t.heading;
@@ -2971,7 +3766,9 @@
             t.mesh.position.x += Math.sin(t.heading) * t.speed * dt;
             t.mesh.position.z += Math.cos(t.heading) * t.speed * dt;
             var mx = t.mesh.position.x, mz = t.mesh.position.z;
-            if (Math.abs(mx) > 330 || Math.abs(mz) > 330 || Math.abs(mz - RIVER_Z) < 16 || Math.hypot(mx - 128, mz + 58) < 40) {
+            if (Math.abs(mx) > 330 || Math.abs(mz) > 330 || Math.abs(mz - RIVER_Z) < 16 || Math.hypot(mx - 128, mz + 58) < 40 ||
+                (state.map === 'COAST' && mx < -76) ||
+                (state.map === 'MOUNTAIN' && Math.abs(mx) > 145)) {
               t.heading += dt * 1.1;
             }
             t.mesh.rotation.y = t.heading;
@@ -3336,6 +4133,24 @@
       }
       $('btnMissionK').addEventListener('click', function () { state.mission = 'KAMIKAZE'; applyMissionUI(); });
       $('btnMissionB').addEventListener('click', function () { state.mission = 'BOMBER'; applyMissionUI(); });
+      /* Map select: rebuilds the world and respawns a fresh order of
+         battle for that terrain (kills reset with the new field). */
+      var mapBtns = { PLAIN: 'btnMapPlain', MOUNTAIN: 'btnMapMountain', COAST: 'btnMapCoast' };
+      var mapPicks = { PLAIN: 'pickMapPlain', MOUNTAIN: 'pickMapMountain', COAST: 'pickMapCoast' };
+      function applyMapUI() {
+        Object.keys(mapBtns).forEach(function (k) {
+          $(mapBtns[k]).classList.toggle('sel', state.map === k);
+          $(mapPicks[k]).textContent = state.map === k ? '已選擇' : '點擊選擇';
+        });
+      }
+      Object.keys(mapBtns).forEach(function (k) {
+        $(mapBtns[k]).addEventListener('click', function () {
+          if (state.map === k) return;
+          setMap(k);
+          applyMapUI();
+        });
+      });
+      applyMapUI();
       $('btnStickMode').addEventListener('click', function () {
         state.stickMode = state.stickMode === 'US' ? 'JP' : 'US';
         var US = state.stickMode === 'US';
@@ -3586,7 +4401,10 @@
           var ang = Math.atan2(dx, -dz) - hRad;
           var rr = (dist / 340) * R;
           var x = C + Math.sin(ang) * rr, y = C - Math.cos(ang) * rr;
-          g.fillStyle = t.type === 'HOUSE' ? '#fbbf24' : '#f87171';
+          g.fillStyle = t.type === 'HOUSE' ? '#fbbf24'
+                      : t.type === 'ARTY' ? '#fb923c'
+                      : t.type === 'BUNKER' ? '#c084fc'
+                      : t.type === 'AA' ? '#22d3ee' : '#f87171';
           g.save(); g.translate(x, y); g.rotate(Math.PI / 4); g.fillRect(-2.6, -2.6, 5.2, 5.2); g.restore();
         });
       }
@@ -4135,6 +4953,7 @@
       onResize();
 
       /* ---------------- Main loop ---------------- */
+      buildWorld();
       spawnTargets();
       respawnDrone();
       applyMissionUI();
@@ -4184,7 +5003,8 @@
       window.__sim = { state: state, targets: targets, drone: drone, camera: camera,
         markDestroyed: markDestroyed, spawnExplosion: spawnExplosion,
         triggerDetonation: triggerDetonation, enterField: enterField,
-        respawnDrone: respawnDrone, fires: fires,
+        respawnDrone: respawnDrone, fires: fires, setMap: setMap,
+        buildWorld: buildWorld, terrainH: terrainH, spawnTargets: spawnTargets,
         flyingParts: flyingParts, pendingParts: pendingParts,
         wreckParts: wreckParts, scene: scene };
       animate();
