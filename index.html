@@ -31,7 +31,7 @@
          the snow can never bleed through the controls. */
       #noiseCanvas { z-index: 14; opacity: .9; }
       .crt-scanlines {
-        z-index: 15; opacity: .30;
+        z-index: 15; opacity: .15;
         background: linear-gradient(rgba(18,16,16,0) 50%, rgba(0,0,0,.16) 50%);
         background-size: 100% 3px;
       }
@@ -497,7 +497,7 @@
         <div class="map-grid">
           <button id="btnMapPlain" type="button" class="map-btn sel">
             <span class="m-name"><span>平原戰線</span><span class="pick" id="pickMapPlain">已選擇</span></span>
-            <p>農田、村莊與河流，裝甲縱隊在公路上推進。</p>
+            <p>農田、村莊與河流，裝甲縱隊推進，停機坪有直升機。</p>
           </button>
           <button id="btnMapMountain" type="button" class="map-btn">
             <span class="m-name"><span>山地峽谷</span><span class="pick" id="pickMapMountain">點擊選擇</span></span>
@@ -505,7 +505,7 @@
           </button>
           <button id="btnMapCoast" type="button" class="map-btn">
             <span class="m-name"><span>海岸登陸</span><span class="pick" id="pickMapCoast">點擊選擇</span></span>
-            <p>西側海灘與登陸障礙，碉堡面海、防空砲守後方。</p>
+            <p>海灘登陸障礙與碉堡，登陸艇、巡邏艇與補給船在海上。</p>
           </button>
         </div>
 
@@ -648,6 +648,7 @@
         flightTime: 0, mahUsed: 0, damage: 0,
         bombs: 4, maxBombs: 4,
         rearming: false, rearmT: 0, rearmTotal: 3,   // HOME pad ground-crew service
+        gateCd: 0, gateFlash: 0,                    // fly-through light-gate resupply
         homeApproachMsg: false,
         underFire: 0, shake: 0, hitFlash: 0,
         lastKillName: '', menuAngle: 0,
@@ -1590,7 +1591,7 @@
          pillar + pulsing ring stay hidden until the bomber is out of
          bombs (or being serviced), then mark the pad from across the
          map so the pilot can fly home and land for a rearm. */
-      var homeBeacon = null, homeRingPulse = null;
+      var homeBeacon = null, homeRingPulse = null, homeGate = null, homeGateMats = [];
       (function buildBase() {
         var g = new THREE.Group();
         var padM = new THREE.MeshStandardMaterial({ color: 0x3f4442, roughness: 0.85 });
@@ -1650,6 +1651,45 @@
         homeRingPulse.position.set(PAD.x, 0.42, PAD.z);
         homeRingPulse.visible = false;
         g.add(homeRingPulse);
+        /* Fly-through resupply gate: three glowing light rings stacked
+           around the beacon pillar. Landing on the pad was too fiddly,
+           so now the bomber just flies through the light — crossing
+           the pillar axis inside the rings instantly rearms, swaps the
+           battery and repairs the airframe (see checkGateResupply). */
+        homeGate = new THREE.Group();
+        homeGate.position.set(PAD.x, 0, PAD.z);   // children local, so the pulse scale stays centred on the pad
+        [7, 15, 23].forEach(function (gy, gi) {
+          var gm = new THREE.MeshBasicMaterial({ color: gi === 1 ? 0xa7f3d0 : 0x34d399,
+            transparent: true, opacity: 0.75, side: THREE.DoubleSide,
+            depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+          homeGateMats.push(gm);
+          var gring = new THREE.Mesh(new THREE.TorusGeometry(6.5, 0.22, 10, 48), gm);
+          gring.rotation.x = Math.PI / 2;
+          gring.position.set(0, gy, 0);
+          homeGate.add(gring);
+          var gdisc = new THREE.Mesh(new THREE.RingGeometry(2.6, 6.5, 40),
+            new THREE.MeshBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.07,
+              side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+          homeGateMats.push(gdisc.material);
+          gdisc.rotation.x = -Math.PI / 2;
+          gdisc.position.set(0, gy, 0);
+          homeGate.add(gdisc);
+        });
+        /* Vertical light strips tying the rings together, so the gate
+           reads as one light column from any approach angle. */
+        for (var gs = 0; gs < 8; gs++) {
+          var ga = gs / 8 * Math.PI * 2;
+          var stripM = new THREE.MeshBasicMaterial({ color: 0x6ee7a0, transparent: true,
+            opacity: 0.35, side: THREE.DoubleSide, depthWrite: false,
+            blending: THREE.AdditiveBlending, fog: false });
+          homeGateMats.push(stripM);
+          var strip = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 19), stripM);
+          strip.position.set(Math.sin(ga) * 6.5, 15, Math.cos(ga) * 6.5);
+          strip.rotation.y = ga;
+          homeGate.add(strip);
+        }
+        homeGate.visible = false;
+        g.add(homeGate);
         scene.add(g);
       })();
 
@@ -2193,6 +2233,244 @@
           crates: crates, crew: crew, label: label };
         return g;
       }
+
+      /* ---- Parked helicopter: shut down on a dirt pad, rotor stopped
+         with blades drooping, ground crew and fuel drums beside it.
+         Mi-24 gets stub wings + rocket pods, Mi-8 side sponson tanks. */
+      function buildHelicopter(label, variant) {
+        var g = new THREE.Group();
+        dirtPad(g, 7.6);
+        sandbagArc(g, 8.6, 1.9, 4.4, 2);                            // rear arc only, nose stays open
+        var hullM = new THREE.MeshStandardMaterial({ map: variant === 'MI24' ? tankCamo : apcCamo, roughness: 0.58, metalness: 0.3 });
+        var darkM = new THREE.MeshStandardMaterial({ color: 0x22251f, roughness: 0.8, metalness: 0.35 });
+        var glassM = new THREE.MeshStandardMaterial({ color: 0x16242e, roughness: 0.14, metalness: 0.65 });
+        var steelM = new THREE.MeshStandardMaterial({ color: 0x3a3d38, roughness: 0.45, metalness: 0.65 });
+        var panels = [], drums = [];
+        /* Fuselage: rounded tube + glazed nose (nose = +Z) */
+        var fus = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(1.32, 1.48, 7.8, 16), hullM));
+        fus.rotation.x = Math.PI / 2; fus.position.set(0, 2.05, 0); fus.scale.x = 0.94; g.add(fus);
+        var nose = shadowed(new THREE.Mesh(new THREE.SphereGeometry(1.34, 16, 12), hullM));
+        nose.scale.set(0.92, 0.96, 1.25); nose.position.set(0, 1.98, 3.85); g.add(nose);
+        var glass = new THREE.Mesh(new THREE.SphereGeometry(1.16, 16, 10), glassM);
+        glass.scale.set(0.86, 0.72, 1.05); glass.position.set(0, 2.42, 4.25); g.add(glass);
+        var chin = shadowed(new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.55, 1.5), darkM));
+        chin.position.set(0, 1.28, 4.15); g.add(chin);              // sensor / gun chin turret
+        /* Engine deck, intakes, exhausts */
+        var deck = shadowed(new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.62, 3.6), hullM));
+        deck.position.set(0, 3.42, 0.55); g.add(deck);
+        [-0.52, 0.52].forEach(function (ox) {
+          var intake = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.4, 1.15, 10), darkM));
+          intake.rotation.x = Math.PI / 2; intake.position.set(ox, 3.62, 1.95); g.add(intake);
+          var exh = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.38, 1.3, 10), steelM));
+          exh.rotation.z = Math.PI / 2 - 0.35; exh.rotation.y = ox > 0 ? 0.5 : -0.5;
+          exh.position.set(ox * 2.05, 3.3, 0.15); g.add(exh); panels.push(exh);
+        });
+        /* Cabin windows + sliding door */
+        [-1.24, 1.24].forEach(function (ox) {
+          for (var wi = 0; wi < 3; wi++) {
+            var win = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.52, 0.62), glassM);
+            win.position.set(ox, 2.42, 1.5 - wi * 1.25); g.add(win);
+          }
+          var door = shadowed(new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.5, 1.35), hullM));
+          door.position.set(ox * 1.01, 1.95, -2.35); g.add(door); panels.push(door);
+        });
+        if (variant === 'MI24') {
+          /* Stub wings with rocket pods */
+          var wing = shadowed(new THREE.Mesh(new THREE.BoxGeometry(5.4, 0.2, 1.25), hullM));
+          wing.position.set(0, 2.25, 0.35); g.add(wing); panels.push(wing);
+          [-2.35, 2.35].forEach(function (ox) {
+            var pod = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.37, 0.37, 2.3, 12), darkM));
+            pod.rotation.x = Math.PI / 2; pod.position.set(ox, 1.78, 0.45); g.add(pod); panels.push(pod);
+            var podFace = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.08, 12), steelM);
+            podFace.rotation.x = Math.PI / 2; podFace.position.set(ox, 1.78, 1.62); g.add(podFace);
+          });
+        } else {
+          /* Mi-8 long side sponson fuel tanks */
+          [-1.42, 1.42].forEach(function (ox) {
+            var tank = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 4.6, 12), hullM));
+            tank.rotation.x = Math.PI / 2; tank.position.set(ox, 1.55, -0.2); g.add(tank); panels.push(tank);
+          });
+        }
+        /* Landing gear */
+        [[0, 3.1], [-1.35, -0.9], [1.35, -0.9]].forEach(function (gp2, gi) {
+          var strut = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 1.05, 8), steelM));
+          strut.position.set(gp2[0], 0.85, gp2[1]); g.add(strut);
+          var wheel = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(gi === 0 ? 0.34 : 0.46, gi === 0 ? 0.34 : 0.46, 0.3, 14), darkM));
+          wheel.rotation.z = Math.PI / 2;
+          wheel.position.set(gp2[0], gi === 0 ? 0.34 : 0.46, gp2[1]); g.add(wheel);
+        });
+        /* Tail boom + fin + tail rotor (one tossable assembly) */
+        var tail = new THREE.Group(); tail.position.set(0, 2.35, -3.6); g.add(tail);
+        var boom = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.78, 6.4, 12), hullM));
+        boom.rotation.x = Math.PI / 2 - 0.06; boom.position.set(0, 0.18, -3.1); tail.add(boom);
+        var stab = shadowed(new THREE.Mesh(new THREE.BoxGeometry(3.1, 0.12, 0.85), hullM));
+        stab.position.set(0, 0.42, -4.6); tail.add(stab);
+        var fin = shadowed(new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.9, 1.25), hullM));
+        fin.position.set(0, 0.85, -6.15); fin.rotation.x = -0.18; tail.add(fin);
+        var trHub = new THREE.Group(); trHub.position.set(0.22, 0.95, -6.25); tail.add(trHub);
+        for (var tb = 0; tb < 3; tb++) {
+          var tblade = new THREE.Mesh(new THREE.BoxGeometry(0.05, 2.15, 0.3), darkM);
+          var tbg = new THREE.Group(); tbg.rotation.x = tb * Math.PI * 2 / 3;
+          tblade.position.y = 0; tbg.add(tblade); trHub.add(tbg);
+        }
+        var tailWheel = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.2, 10), darkM));
+        tailWheel.rotation.z = Math.PI / 2; tailWheel.position.set(0, -1.55, -5.7); tail.add(tailWheel);
+        /* Main rotor: mast, hub, five drooping blades (parked) */
+        var mast = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.24, 0.85, 10), steelM));
+        mast.position.set(0, 3.95, 0.55); g.add(mast);
+        var rotor = new THREE.Group(); rotor.position.set(0, 4.42, 0.55);
+        rotor.rotation.y = Math.random() * 6.283; g.add(rotor);
+        var hub = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.5, 0.34, 10), darkM));
+        rotor.add(hub);
+        for (var rb = 0; rb < 5; rb++) {
+          var bladeG = new THREE.Group();
+          bladeG.rotation.y = rb * Math.PI * 2 / 5;
+          bladeG.rotation.x = 0.05;                                // parked droop
+          var blade = shadowed(new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.06, 7.9), darkM));
+          blade.position.z = 4.15; bladeG.add(blade);
+          var tip = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.07, 0.7),
+            new THREE.MeshStandardMaterial({ color: 0xb8b0a0, roughness: 0.7 }));
+          tip.position.z = 7.85; bladeG.add(tip);
+          rotor.add(bladeG);
+        }
+        /* Ground crew, fuel drums, crates beside the pad */
+        var crew = [];
+        [[3.4, 3.6, -2.4], [-3.8, 1.2, 2.2]].forEach(function (cp) {
+          var s = makeSoldier();
+          s.position.set(cp[0], 0.02, cp[1]); s.rotation.y = cp[2];
+          g.add(s); crew.push(s);
+        });
+        var drumM = new THREE.MeshStandardMaterial({ color: 0x4d5a3a, roughness: 0.65, metalness: 0.4 });
+        [[4.6, -1.6], [5.25, -0.9], [4.75, -0.55], [-4.9, -2.6]].forEach(function (dp) {
+          var drum = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.92, 12), drumM));
+          drum.position.set(dp[0], 0.46, dp[1]); g.add(drum); drums.push(drum);
+        });
+        var crates = []; ammoCrates(g, -4.4, 3.4, 4, crates);
+        g.userData = { rotor: rotor, tail: tail, panels: panels, crew: crew,
+          crates: crates, drums: drums, label: label };
+        return g;
+      }
+
+      /* ---- Ships for the coast map: beached landing craft, anchored
+         patrol boat and supply ship. Hull outline is extruded from a
+         top-view plan so the bow actually tapers. Local +Z = bow,
+         local y=0 = waterline. */
+      function shipHull(len, beam, depth, deckY, mat) {
+        var hl = len / 2, hb = beam / 2, bow = Math.min(5.5, len * 0.26);
+        var sh = new THREE.Shape();
+        sh.moveTo(-hb, -hl); sh.lineTo(hb, -hl); sh.lineTo(hb, hl - bow);
+        sh.lineTo(hb * 0.42, hl - bow * 0.32); sh.lineTo(0, hl);
+        sh.lineTo(-hb * 0.42, hl - bow * 0.32); sh.lineTo(-hb, hl - bow);
+        sh.closePath();
+        var geo = new THREE.ExtrudeGeometry(sh, { depth: depth, bevelEnabled: false });
+        var hull = shadowed(new THREE.Mesh(geo, mat));
+        hull.rotation.x = Math.PI / 2;                             // plan Y -> +Z bow, extrusion -> down
+        hull.position.y = deckY;
+        return hull;
+      }
+      function buildShip(label, kind) {
+        var g = new THREE.Group();
+        var hullM = new THREE.MeshStandardMaterial({ color: kind === 'SUPPLY' ? 0x4a4f52 : 0x424c42, roughness: 0.62, metalness: 0.35 });
+        var deckM = new THREE.MeshStandardMaterial({ color: 0x3c4038, roughness: 0.9 });
+        var supM = new THREE.MeshStandardMaterial({ color: 0x5a6058, roughness: 0.7, metalness: 0.25 });
+        var darkM = new THREE.MeshStandardMaterial({ color: 0x22251f, roughness: 0.8, metalness: 0.35 });
+        var glassM = new THREE.MeshStandardMaterial({ color: 0x16242e, roughness: 0.14, metalness: 0.65 });
+        var panels = [], crates = [], crew = [];
+        var len = kind === 'SUPPLY' ? 36 : kind === 'PATROL' ? 21 : 17;
+        var beam = kind === 'SUPPLY' ? 8 : kind === 'PATROL' ? 5.6 : 5;
+        var deckY = kind === 'SUPPLY' ? 2.0 : kind === 'PATROL' ? 1.5 : 1.1;
+        g.add(shipHull(len, beam, deckY + 0.85, deckY, hullM));
+        var deck = shadowed(new THREE.Mesh(new THREE.BoxGeometry(beam - 0.5, 0.16, len - 3.4), deckM));
+        deck.position.set(0, deckY + 0.05, -0.7); g.add(deck);
+        /* Foam collar at the waterline */
+        var foam = new THREE.Mesh(new THREE.RingGeometry(0.92, 1.06, 40),
+          new THREE.MeshBasicMaterial({ color: 0xe8f0ec, transparent: true, opacity: 0.2, depthWrite: false }));
+        foam.rotation.x = -Math.PI / 2; foam.scale.set(beam * 0.62, len * 0.54, 1);
+        foam.position.y = 0.07; foam.renderOrder = 2; g.add(foam);
+        var superG = new THREE.Group(); g.add(superG);
+        var gun = null;
+        if (kind === 'LCU') {
+          /* Beached landing craft: bow ramp down, cargo on the well deck */
+          var ramp = shadowed(new THREE.Mesh(new THREE.BoxGeometry(beam - 1.1, 0.18, 4.6), hullM));
+          ramp.position.set(0, 0.55, len / 2 + 1.15); ramp.rotation.x = 0.42; g.add(ramp); panels.push(ramp);
+          [-1, 1].forEach(function (sd) {
+            var wall = shadowed(new THREE.Mesh(new THREE.BoxGeometry(0.22, 1.15, len - 4.5), hullM));
+            wall.position.set(sd * (beam / 2 - 0.28), deckY + 0.55, -0.6); g.add(wall);
+          });
+          var wheelhouse = shadowed(new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.1, 2.4), supM));
+          wheelhouse.position.set(0, deckY + 1.05, -len / 2 + 2.1); superG.add(wheelhouse);
+          var whGlass = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.65, 0.1), glassM);
+          whGlass.position.set(0, deckY + 1.55, -len / 2 + 3.32); superG.add(whGlass);
+          ammoCrates(g, -1.15, 2.6, 5, crates); ammoCrates(g, 1.25, -0.6, 4, crates);
+          crates.forEach(function (c) { c.position.y += deckY; });
+          var truckBed = shadowed(new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.5, 4.4),
+            new THREE.MeshStandardMaterial({ map: apcCamo, roughness: 0.8 })));
+          truckBed.position.set(0.2, deckY + 0.95, -3.4); g.add(truckBed); panels.push(truckBed);
+        } else if (kind === 'PATROL') {
+          /* Patrol boat: bridge block, mast, bow gun, aft launcher */
+          var block1 = shadowed(new THREE.Mesh(new THREE.BoxGeometry(3.9, 1.9, 5.6), supM));
+          block1.position.set(0, deckY + 0.95, -1.2); superG.add(block1);
+          var bridge = shadowed(new THREE.Mesh(new THREE.BoxGeometry(3.5, 1.7, 3.2), supM));
+          bridge.position.set(0, deckY + 2.7, -0.4); superG.add(bridge);
+          var bGlass = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.7, 0.1), glassM);
+          bGlass.position.set(0, deckY + 3.05, 1.22); superG.add(bGlass);
+          var mast = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.12, 4.6, 8), darkM));
+          mast.position.set(0, deckY + 5.6, -1.5); superG.add(mast);
+          var radarBar = shadowed(new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.14, 0.42), supM));
+          radarBar.position.set(0, deckY + 7.5, -1.5); superG.add(radarBar); panels.push(radarBar);
+          gun = new THREE.Group(); gun.position.set(0, deckY + 0.35, 5.6); g.add(gun);
+          var tur = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.85, 1.05, 0.85, 12), hullM));
+          tur.position.y = 0.42; gun.add(tur);
+          var gbarrel = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.1, 3.6, 8), darkM));
+          gbarrel.rotation.x = Math.PI / 2 - 0.1; gbarrel.position.set(0, 0.78, 1.9); gun.add(gbarrel);
+          var launcher = shadowed(new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.1, 2.2), darkM));
+          launcher.position.set(0, deckY + 0.75, -6.4); launcher.rotation.x = -0.28; g.add(launcher); panels.push(launcher);
+          [-1.9, 1.9].forEach(function (ox) {
+            var raft = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 1.25, 10),
+              new THREE.MeshStandardMaterial({ color: 0xd8d4c8, roughness: 0.7 })));
+            raft.rotation.x = Math.PI / 2; raft.position.set(ox, deckY + 1.15, -3.6); g.add(raft); panels.push(raft);
+          });
+        } else {
+          /* Supply ship: stern superstructure, cargo hatches, crane,
+             deck containers */
+          var block = shadowed(new THREE.Mesh(new THREE.BoxGeometry(6.4, 4.6, 5.2), supM));
+          block.position.set(0, deckY + 2.3, -len / 2 + 3.4); superG.add(block);
+          var bridge2 = shadowed(new THREE.Mesh(new THREE.BoxGeometry(6.8, 1.8, 3.4), supM));
+          bridge2.position.set(0, deckY + 5.4, -len / 2 + 3.6); superG.add(bridge2);
+          var bGlass2 = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.8, 0.1), glassM);
+          bGlass2.position.set(0, deckY + 5.7, -len / 2 + 5.32); superG.add(bGlass2);
+          var funnel = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.85, 1.0, 3.0, 12), darkM));
+          funnel.position.set(0, deckY + 6.2, -len / 2 + 1.7); superG.add(funnel); panels.push(funnel);
+          [-4.5, 2.5, 9.5].forEach(function (hz) {
+            var hatch = shadowed(new THREE.Mesh(new THREE.BoxGeometry(6.2, 1.15, 5.6), deckM));
+            hatch.position.set(0, deckY + 0.58, hz); g.add(hatch); panels.push(hatch);
+          });
+          var cranePost = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.42, 7.5, 10), supM));
+          cranePost.position.set(2.6, deckY + 3.75, -1); g.add(cranePost); panels.push(cranePost);
+          var craneBoom = shadowed(new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.34, 10.5), supM));
+          craneBoom.position.set(2.6, deckY + 8.6, 2.6); craneBoom.rotation.x = 0.62; g.add(craneBoom); panels.push(craneBoom);
+          var contCols = [0x7a4a32, 0x3f5a6a, 0x5d6636, 0x6a3f3f];
+          [[-1.7, 13.5], [1.7, 13.5], [-1.7, 6.2], [1.75, -8.6]].forEach(function (cp, ci) {
+            var cont = shadowed(new THREE.Mesh(new THREE.BoxGeometry(3.1, 2.3, 5.8),
+              new THREE.MeshStandardMaterial({ color: contCols[ci % 4], roughness: 0.75, metalness: 0.3 })));
+            cont.position.set(cp[0], deckY + 1.15 + (ci === 3 ? 0 : 1.15), cp[1]);
+            g.add(cont); panels.push(cont);
+          });
+          var foreMast = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.14, 6.5, 8), darkM));
+          foreMast.position.set(0, deckY + 3.25, len / 2 - 3.2); g.add(foreMast); panels.push(foreMast);
+        }
+        /* Deck crew */
+        [[beam * 0.28, len * 0.18], [-beam * 0.3, -len * 0.12]].forEach(function (cp) {
+          var s = makeSoldier();
+          s.position.set(cp[0], deckY + 0.14, cp[1]);
+          s.rotation.y = Math.random() * 6.283;
+          g.add(s); crew.push(s);
+        });
+        g.userData = { panels: panels, crates: crates, crew: crew, superG: superG,
+          gun: gun, kind: kind, deckY: deckY, label: label };
+        return g;
+      }
+
       var usedSpots = [];
       /* Mobile targets stay on drivable ground for the map: the valley
          floor in the mountains, dry land on the coast. */
@@ -2228,6 +2506,9 @@
           } else if (zone === 'BEACH') {                             // coast dune line
             x = -76 + Math.random() * 38;
             z = (Math.random() - 0.5) * 500;
+          } else if (zone === 'VALLEY') {                            // mountain valley floor
+            x = (Math.random() - 0.5) * 150;
+            z = (Math.random() - 0.5) * 520;
           } else if (zone === 'INLAND') {
             x = -30 + Math.random() * 290;
             z = (Math.random() - 0.5) * 540;
@@ -2261,11 +2542,13 @@
         var artyNames = ['D-30 榴彈砲陣地', '2S1 自走砲陣地', 'Msta-B 砲陣地'];
         var bunkerNames = ['機槍碉堡', '混凝土碉堡', '海岸碉堡'];
         var aaNames = ['ZU-23-2 防空砲', 'ZPU-4 防空砲'];
-        /* Per-map order of battle, 22 targets each: armour rules the
-           plain, guns and bunkers hold the mountains and the beach. */
-        var comp = map === 'MOUNTAIN' ? { tank: 3, apc: 3, inf: 5, house: 3, arty: 3, bunker: 3, aa: 2 }
-                 : map === 'COAST'    ? { tank: 4, apc: 4, inf: 4, house: 3, arty: 2, bunker: 3, aa: 2 }
-                 :                      { tank: 5, apc: 4, inf: 4, house: 4, arty: 2, bunker: 2, aa: 1 };
+        var heliNames = ['Mi-24 攻擊直升機（停放）', 'Mi-8 運輸直升機（停放）'];
+        /* Per-map order of battle: armour rules the plain, guns and
+           bunkers hold the mountains and the beach, parked helicopters
+           sit on dirt pads everywhere, and the coast adds ships. */
+        var comp = map === 'MOUNTAIN' ? { tank: 3, apc: 3, inf: 5, house: 3, arty: 3, bunker: 3, aa: 2, heli: 1 }
+                 : map === 'COAST'    ? { tank: 4, apc: 4, inf: 4, house: 3, arty: 2, bunker: 3, aa: 2, heli: 1 }
+                 :                      { tank: 5, apc: 4, inf: 4, house: 4, arty: 2, bunker: 2, aa: 1, heli: 2 };
         var i, s, t;
         for (i = 0; i < comp.tank; i++) { s = randomSpot(42, true); registerTarget(buildTank(tankNames[i]), s.x, s.z, 'TANK', tankNames[i], 5.2, 2.2 + Math.random() * 1.8, Math.random() * 6.3); }
         for (i = 0; i < comp.apc; i++) { s = randomSpot(42, true); registerTarget(buildAPC(apcNames[i]), s.x, s.z, 'APC', apcNames[i], 4.6, 3.4 + Math.random() * 2.2, Math.random() * 6.3); }
@@ -2299,6 +2582,31 @@
           s = fixedSpot(52, map === 'MOUNTAIN' ? 'SLOPE' : map === 'COAST' ? 'INLAND' : 'ANY');
           t = registerTarget(buildAA(aaNames[i]), s.x, s.z, 'AA', aaNames[i], 4.4, 0, Math.random() * 6.3);
           t.fireCd = 3 + Math.random() * 4;
+        }
+        for (i = 0; i < comp.heli; i++) {
+          s = fixedSpot(58, map === 'MOUNTAIN' ? 'VALLEY' : map === 'COAST' ? 'INLAND' : 'ANY');
+          t = registerTarget(buildHelicopter(heliNames[i % 2], i % 2 ? 'MI8' : 'MI24'),
+            s.x, s.z, 'HELI', heliNames[i % 2], 6.4, 0, Math.random() * 6.3);
+          t.pos.y = t.baseY + 2.1;
+        }
+        if (map === 'COAST') {
+          /* Ships ride at sea level (y=-0.55), not on the seabed that
+             registerTarget's terrain height would give them: a landing
+             craft beached bow-first, a patrol boat anchored off the
+             beach, and a supply ship further out. */
+          var shipDefs = [
+            { kind: 'LCU',    label: '登陸艇（擱淺灘頭）', x: -99,  z: 68 + Math.random() * 60,  heading: Math.PI / 2 + (Math.random() - 0.5) * 0.35, radius: 8 },
+            { kind: 'PATROL', label: '巡邏艇',             x: -152, z: -58 - Math.random() * 70, heading: (Math.random() < 0.5 ? 0.25 : Math.PI - 0.25), radius: 9.5 },
+            { kind: 'SUPPLY', label: '補給船',             x: -208, z: 118 + Math.random() * 70, heading: Math.PI + (Math.random() - 0.5) * 0.5, radius: 14 }
+          ];
+          shipDefs.forEach(function (sd) {
+            var st = registerTarget(buildShip(sd.label, sd.kind), sd.x, sd.z,
+              'SHIP', sd.label, sd.radius, 0, sd.heading);
+            st.mesh.position.y = -0.55;
+            st.baseY = -0.55;
+            st.pos.set(sd.x, 1.6, sd.z);
+            usedSpots.push([sd.x, sd.z]);
+          });
         }
         state.totalTargets = targets.length;
       }
@@ -2613,7 +2921,8 @@
         var groundY = terrainH(pos.x, pos.z);
         var aboveGround = pos.y - groundY;
         var dirtAmt = kind === 'HOUSE' ? 0.45 : kind === 'INF' ? 1.3
-                    : kind === 'BUNKER' ? 0.85 : kind === 'ARTY' ? 1.15 : 1;
+                    : kind === 'BUNKER' ? 0.85 : kind === 'ARTY' ? 1.15
+                    : kind === 'SHIP' ? 0.18 : kind === 'HELI' ? 0.7 : 1;
         if (aboveGround > 7) dirtAmt *= 0.22;         // airburst: little dirt
         var sparkAmt = kind === 'HOUSE' ? 0.55 : kind === 'INF' ? 0.5
                      : kind === 'BUNKER' ? 0.6 : 1;
@@ -2966,7 +3275,7 @@
            black silhouette lost inside the smoke, which is why the
            wreck read as "just on fire, no parts came off". */
         charMesh(t.mesh, t.type === 'HOUSE' ? 0.42 : t.type === 'INF' ? 0.82
-                       : t.type === 'BUNKER' ? 0.56 : 0.46);
+                       : t.type === 'BUNKER' ? 0.56 : t.type === 'SHIP' ? 0.52 : 0.46);
         var baseY = t.mesh.position.y;
         var fx = Math.sin(t.heading), fz = Math.cos(t.heading);   // forward
         var sx = fz, sz = -fx;                                     // side
@@ -3194,6 +3503,80 @@
             }
             scheduleCookoffs(t.pos.x, baseY + 1.4, t.pos.z, 3, 0.85, baseY + 1.6);
           } });
+        } else if (t.type === 'HELI') {
+          /* Parked helicopter: pods/doors/drums blown clear, ground
+             crew thrown, fuel fire; then the rocket pods / fuel tanks
+             cook off and launch the main rotor and tail boom. */
+          var hud2 = t.mesh.userData;
+          ejectParts(t, hud2.panels, 4, 10, 8.5, 0.3, { trail: 'fire', dust: 0.7, spin: 1.6 });
+          ejectParts(t, hud2.crates, 3, 9, 8, 0.24, { trail: 'fire', dust: 0.7, spin: 1.6 });
+          ejectParts(t, hud2.drums, 3, 8.5, 9, 0.46, { trail: 'fire', dust: 0.8, spin: 1.5 });
+          (hud2.crew || []).forEach(function (s2) { crewKill(s2, t); });
+          hullHop(t, 0.5, (Math.random() < 0.5 ? -1 : 1) * (0.22 + Math.random() * 0.18),
+            (Math.random() - 0.5) * 0.16, 0.9, 1.25);
+          igniteFire(t.pos.x, baseY + 2.3, t.pos.z, 1.9, 1.45, 40, true);          // cabin / engine
+          igniteFire(t.pos.x + fx * 3.6, baseY + 1.7, t.pos.z + fz * 3.6, 1.1, 0.9, 28, true); // nose
+          igniteFire(t.pos.x, baseY + 0.3, t.pos.z, 3.0, 0.55, 30, true);          // fuel pool
+          var rotorAssy = hud2.rotor, tailAssy = hud2.tail;
+          pendingParts.push({ t: 0.45 + Math.random() * 0.35, fn: function () {
+            spawnExplosion(new THREE.Vector3(t.pos.x, baseY + 2.6, t.pos.z), true, 'HELI');
+            fireCookoff({ x: t.pos.x, y: baseY + 2.8, z: t.pos.z, scale: 1.8, jet: true });
+            ejectParts(t, hud2.panels, 3, 11, 9.5, 0.3, { trail: 'fire', dust: 0.7, spin: 1.7 });
+            ejectParts(t, hud2.drums, 2, 10, 10, 0.46, { trail: 'fire', dust: 0.8, spin: 1.6 });
+            if (rotorAssy && rotorAssy.parent) {
+              tossPart(rotorAssy,
+                sx * (2.5 + Math.random() * 3), 14 + Math.random() * 4,
+                sz * (2.5 + Math.random() * 3),
+                0.3, { x: 0.14, y: Math.random() * 6.283, z: 0.1 }, 1.2,
+                { trail: 'fire', spin: 2.4 });
+            }
+            if (tailAssy && tailAssy.parent) {
+              var tside = Math.random() < 0.5 ? -1 : 1;
+              tossPart(tailAssy,
+                sx * tside * (4 + Math.random() * 3) - fx * 2, 9 + Math.random() * 3.5,
+                sz * tside * (4 + Math.random() * 3) - fz * 2,
+                0.5, { x: Math.PI * 0.7, y: Math.random() * 6.283, z: 0.4 }, 1.0,
+                { trail: 'fire', spin: 1.4 });
+            }
+            scheduleCookoffs(t.pos.x, baseY + 2.4, t.pos.z, 4, 0.85, baseY + 2.8);
+          } });
+        } else if (t.type === 'SHIP') {
+          /* Ship: deck cargo and fittings blown overboard, crew thrown,
+             fires along the deck; then a magazine/fuel secondary throws
+             the superstructure (or bow gun) and the hull lists over,
+             burning at the waterline. */
+          var sud = t.mesh.userData;
+          ejectParts(t, sud.panels, 5, 10, 9, 0.4, { trail: 'fire', dust: 0.5, spin: 1.5 });
+          ejectParts(t, sud.crates, 4, 9.5, 8.5, 0.24, { trail: 'fire', dust: 0.5, spin: 1.6 });
+          (sud.crew || []).forEach(function (s3) { crewKill(s3, t); });
+          var deckY2 = baseY + (sud.deckY || 1.5);
+          igniteFire(t.pos.x, deckY2 + 1.2, t.pos.z, 2.4, 1.5, 46, true);
+          igniteFire(t.pos.x + fx * t.radius * 0.55, deckY2 + 0.8, t.pos.z + fz * t.radius * 0.55, 1.6, 1.05, 36, true);
+          igniteFire(t.pos.x - fx * t.radius * 0.55, deckY2 + 1.0, t.pos.z - fz * t.radius * 0.55, 1.7, 1.1, 38, true);
+          igniteFire(t.pos.x, baseY + 0.25, t.pos.z, 3.4, 0.5, 30, true);          // burning fuel on the water
+          hullHop(t, 0.28, (Math.random() < 0.5 ? -1 : 1) * (0.17 + Math.random() * 0.15),
+            (Math.random() - 0.5) * 0.07, 1.1, 1.7);
+          var superAssy = sud.superG, gunAssy2 = sud.gun;
+          pendingParts.push({ t: 0.55 + Math.random() * 0.4, fn: function () {
+            spawnExplosion(new THREE.Vector3(t.pos.x, deckY2 + 1.6, t.pos.z), true, 'SHIP');
+            fireCookoff({ x: t.pos.x, y: deckY2 + 1.9, z: t.pos.z, scale: 2.0, jet: true });
+            ejectParts(t, sud.panels, 4, 11, 10, 0.4, { trail: 'fire', dust: 0.5, spin: 1.6 });
+            if (gunAssy2 && gunAssy2.parent) {
+              tossPart(gunAssy2,
+                sx * (3 + Math.random() * 3) + fx * 2, 12 + Math.random() * 3.5,
+                sz * (3 + Math.random() * 3) + fz * 2,
+                0.5, { x: Math.PI, y: Math.random() * 6.283, z: 0 }, 0.9,
+                { trail: 'fire', spin: 1.4 });
+            } else if (superAssy && superAssy.parent) {
+              var sside = Math.random() < 0.5 ? -1 : 1;
+              tossPart(superAssy,
+                sx * sside * (2.2 + Math.random() * 2.4), 8.5 + Math.random() * 3,
+                sz * sside * (2.2 + Math.random() * 2.4),
+                1.2, { x: 0.7, y: t.heading + (Math.random() - 0.5), z: 0.55 }, 2.2,
+                { trail: 'fire', spin: 0.9 });
+            }
+            scheduleCookoffs(t.pos.x, deckY2 + 1.4, t.pos.z, 4, 0.8, deckY2 + 1.8);
+          } });
         } else { /* INF: blood mist, bodies thrown, limbs torn off */
           var soldiers = t.mesh.userData.soldiers || [];
           bloodBurst(t.pos.x, baseY + 1.15, t.pos.z, 0, 0, 1.7);
@@ -3269,6 +3652,7 @@
           if (t.destroyed) return;
           var r = (t.type === 'HOUSE' || t.type === 'BUNKER' || t.type === 'ARTY')
             ? rHouse : rVehicle;
+          r = Math.max(r, t.radius * 0.85);   // big hulls (ships) die to a hit anywhere along them
           var d = Math.hypot(t.pos.x - pos.x, t.pos.z - pos.z);
           var dy = Math.abs(t.pos.y - pos.y);
           if (d < r && dy < r + 6) killed.push(t);
@@ -3424,7 +3808,8 @@
         for (i = flyingParts.length - 1; i >= 0; i--) {
           var fp = flyingParts[i];
           var mp = fp.mesh.position;
-          var gy3 = terrainH(mp.x, mp.z) + fp.restY;
+          var gy3 = Math.max(terrainH(mp.x, mp.z),
+            (state.map === 'COAST' && mp.x < -92) ? -0.7 : -999) + fp.restY;
           if (!fp.landed) {
             fp.vy -= 16 * dt;
             mp.x += fp.vx * dt; mp.y += fp.vy * dt; mp.z += fp.vz * dt;
@@ -3656,6 +4041,7 @@
         state.throttle = 0; state.mahUsed = 0; state.damage = 0; state.flightTime = 0;
         state.bombs = state.maxBombs; state.underFire = 0; state.hitFlash = 0;
         state.rearming = false; state.rearmT = 0; state.homeApproachMsg = false;
+        state.gateCd = 0; state.gateFlash = 0;
         state.leftStick.x = 0; state.rightStick.x = 0;
         state.leftStick.active = false; state.rightStick.active = false;
         state.leftStick.owner = null; state.rightStick.owner = null;
@@ -3698,6 +4084,35 @@
         if (navigator.vibrate) { try { navigator.vibrate([35, 60, 35]); } catch (err) {} }
         updateScoreBadges();
       }
+      /* Fly-through resupply: crossing the HOME light gate (the glowing
+         rings around the beacon pillar) in the air instantly rearms,
+         swaps the battery and repairs the airframe — no landing
+         needed. The trigger volume is generous (8 m around the pillar
+         axis, 2–45 m up) so a fast pass counts; a short cooldown plus
+         the needs-service check stop it re-firing while the pilot is
+         still inside the rings. Landing on the pad still works too. */
+      function needsService() {
+        return state.mission === 'BOMBER' &&
+          (state.bombs < state.maxBombs || state.damage > 0 || state.mahUsed > 400);
+      }
+      function checkGateResupply(dt) {
+        state.gateCd = Math.max(0, state.gateCd - dt);
+        state.gateFlash = Math.max(0, state.gateFlash - dt * 1.6);
+        if (!state.inField || state.onPad || state.detonated || state.bdaCam) return;
+        if (state.gateCd > 0 || !needsService()) return;
+        var hd = Math.hypot(drone.pos.x - PAD.x, drone.pos.z - PAD.z);
+        if (hd > 8 || drone.pos.y < 2 || drone.pos.y > 45) return;
+        state.gateCd = 6; state.gateFlash = 1;
+        state.bombs = state.maxBombs;
+        state.mahUsed = 0; state.damage = 0; state.underFire = 0;
+        state.homeApproachMsg = false;
+        spawnFlash(drone.pos.clone(), 6, 15, 0.32, 0.55, 0xa7f3d0);
+        flashFeed('✓ 穿過 HOME 光環 · 補給完成 彈藥 ' + state.bombs + '/' + state.maxBombs + ' · 電池已更換 · 機體修復');
+        playBeep(880, 0, 0.11); playBeep(1318, 0.13, 0.18);
+        gpRumble(0.25, 0.6, 220);
+        if (navigator.vibrate) { try { navigator.vibrate([35, 60, 35]); } catch (err) {} }
+        updateScoreBadges();
+      }
       function triggerDetonation(reason) {
         if (state.detonated) return;
         state.detonated = true;
@@ -3716,9 +4131,9 @@
       }
       function dropBomb() {
         if (state.mission !== 'BOMBER' || state.detonated || state.onPad || state.bdaCam) return;
-        if (state.bombs <= 0) { flashFeed('彈藥耗盡 — 依 HOME 標記返航，落地補給'); return; }
+        if (state.bombs <= 0) { flashFeed('彈藥耗盡 — 依 HOME 標記返航，穿過光環補給'); return; }
         state.bombs--;
-        if (state.bombs <= 0) flashFeed('最後一顆已投出 — 之後回 HOME 落地補給');
+        if (state.bombs <= 0) flashFeed('最後一顆已投出 — 之後回 HOME 穿過光環補給');
         var bm = new THREE.Group();
         var body = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.42, 8),
           new THREE.MeshStandardMaterial({ color: 0x4d5a3a, roughness: 0.5, metalness: 0.3 }));
@@ -3769,6 +4184,7 @@
           drone.pos.addScaledVector(drone.vel, sdt);
           // --- ground ---
           var gY = terrainH(drone.pos.x, drone.pos.z);
+          if (state.map === 'COAST' && drone.pos.x < -92) gY = Math.max(gY, -0.55);   // sea surface, not seabed
           var floorY = (Math.hypot(drone.pos.x - PAD.x, drone.pos.z - PAD.z) < 5.6) ? 0.36 : gY;
           // Liftoff is decided by throttle alone. (Previously it was only
           // checked inside the ground-penetration test below, but that
@@ -3783,7 +4199,7 @@
               state.onPad = false;
               if (state.rearming) {
                 state.rearming = false; state.rearmT = 0;
-                flashFeed('補給中斷 — 彈藥 ' + state.bombs + '/' + state.maxBombs + '，回 HOME 落地可續補');
+                flashFeed('補給中斷 — 彈藥 ' + state.bombs + '/' + state.maxBombs + '，回 HOME 穿過光環可續補');
               }
             } else {
               if (drone.pos.y < floorY + 0.3) drone.pos.y = floorY + 0.3;
@@ -3834,6 +4250,8 @@
           state.rearmT -= dt;
           if (state.rearmT <= 0) completeRearm();
         }
+        // --- HOME light-gate fly-through resupply ---
+        checkGateResupply(dt);
         // --- target collision (kamikaze) ---
         if (!state.detonated && !state.onPad && state.mission === 'KAMIKAZE') {
           for (var i = 0; i < targets.length; i++) {
@@ -3858,6 +4276,7 @@
           bo.mesh.position.addScaledVector(bo.vel, dt);
           bo.mesh.lookAt(bo.mesh.position.clone().add(bo.vel));
           var bp = bo.mesh.position, bgy = terrainH(bp.x, bp.z);
+          if (state.map === 'COAST' && bp.x < -92) bgy = Math.max(bgy, -0.55);
           var hitT = null;
           for (var ti = 0; ti < targets.length; ti++) {
             var tt = targets[ti];
@@ -3875,7 +4294,7 @@
         if (!state.onPad && !state.detonated && state.inField) {
           state.underFire = Math.max(0, state.underFire - dt);
           targets.forEach(function (t) {
-            if (t.destroyed || t.type === 'HOUSE' || t.type === 'INF') return;
+            if (t.destroyed || t.type === 'HOUSE' || t.type === 'INF' || t.type === 'HELI') return;
             var d = t.pos.distanceTo(drone.pos);
             t.fireCd -= dt;
             if (t.fireCd > 0) return;
@@ -3933,6 +4352,19 @@
               state.underFire = 1.2;
               hitChance = THREE.MathUtils.clamp(0.2 - d / 900 - drone.vel.length() / 300, 0.02, 0.16);
               if (Math.random() < hitChance) damageDrone(3 + Math.random() * 5);
+            } else if (t.type === 'SHIP') {
+              /* Deck machine gun defending the anchorage */
+              if (d > 175) return;
+              t.fireCd = 1.15 + Math.random() * 0.9;
+              from = t.pos.clone(); from.y += 2.6;
+              lead = drone.pos.clone().addScaledVector(drone.vel, d / 150 * 0.7);
+              lead.x += (Math.random() - 0.5) * 8.5; lead.y += (Math.random() - 0.5) * 4.5;
+              lead.z += (Math.random() - 0.5) * 8.5;
+              fireTracer(from, lead);
+              spawnFlash(from, 1.9, 3.8, 0.08, 0.6, 0xffd9a0);
+              state.underFire = 1.2;
+              hitChance = THREE.MathUtils.clamp(0.18 - d / 950 - drone.vel.length() / 300, 0.02, 0.14);
+              if (Math.random() < hitChance) damageDrone(3 + Math.random() * 5);
             } else {
               /* Tank / APC roof gun */
               if (d > 200) return;
@@ -3952,7 +4384,15 @@
       function updateTargets(dt, tNow) {
         targets.forEach(function (t) {
           if (t.destroyed) return;
-          if (t.type === 'HOUSE' || t.type === 'BUNKER') return;
+          if (t.type === 'HOUSE' || t.type === 'BUNKER' || t.type === 'HELI') return;   // parked heli stays put
+          if (t.type === 'SHIP') {
+            /* Anchored / beached hull riding the swell at sea level */
+            t.mesh.position.y = t.baseY + Math.sin(tNow * 0.7 + t.phase) * 0.11;
+            t.mesh.rotation.z = Math.sin(tNow * 0.55 + t.phase) * 0.013;
+            t.mesh.rotation.x = Math.sin(tNow * 0.42 + t.phase * 2) * 0.008;
+            t.pos.set(t.mesh.position.x, t.mesh.position.y + 2.15, t.mesh.position.z);
+            return;
+          }
           if (t.type === 'ARTY') {
             /* Barrel recoils into the cradle and runs back out */
             var ud = t.mesh.userData;
@@ -4065,7 +4505,7 @@
         if (state.rearming) return 'HOME 補給中 · 地勤整備…';
         if (state.onPad) return '地面站待命';
         if (state.detonated) return '訊號中斷 // SIGNAL LOST';
-        if (state.mission === 'BOMBER' && state.bombs <= 0) return '彈藥耗盡 · 依 HOME 標記返航補給';
+        if (state.mission === 'BOMBER' && state.bombs <= 0) return '彈藥耗盡 · 依 HOME 標記返航穿光環補給';
         if (state.underFire > 0) return '⚠ 遭地面火力射擊 // TAKING FIRE';
         return state.mission === 'BOMBER' ? '● REC · HD LINK 1080p // CCIP 就緒' : '● REC · VTX 5.8G // 類比圖傳連線中';
       }
@@ -4857,7 +5297,7 @@
         $('pickK').textContent = K ? '已選擇' : '點擊選擇';
         $('pickB').textContent = !K ? '已選擇' : '點擊選擇';
         $('payloadDesc').classList.toggle('hidden', K);
-        if (!K) $('payloadDesc').textContent = '4 顆榴彈投完後，依雷達 H 與畫面 HOME 標記返航，緩降落在起降台上，地勤會自動補滿彈藥、更換電池並修復機體，再推油門起飛作戰（也可提前返航補給）。';
+        if (!K) $('payloadDesc').textContent = '4 顆榴彈投完後，依雷達 H 與畫面 HOME 標記返航，在空中直接穿過 HOME 上空的綠色光環，就會自動補滿彈藥、更換電池並修復機體，不用落地（也可提前返航補給，或緩降落在起降台由地勤整備）。';
         if (K) {
           cfgTitle(2).textContent = '3. 機頭彈頭與引爆銅線';
           $('payloadViewTxt').textContent =
@@ -5061,8 +5501,8 @@
           /* Tapping 返航 also flips to the forward camera — the
              down-looking CCIP view is no use with an empty bay. */
           if (state.bomberDown) toggleCamera();
-          flashFeed('依 HOME 標記返航，緩降落在起降台補給');
-          msg = '回HOME補給';
+          flashFeed('依 HOME 標記返航，穿過綠色光環自動補給');
+          msg = '穿光環補給';
         }
         if (msg) {
           $('dropCount').textContent = msg;
@@ -5112,22 +5552,38 @@
         $('osdMah').textContent = fmt(state.mahUsed, 4) + 'mAh';
         var home = Math.hypot(drone.pos.x - PAD.x, drone.pos.z - PAD.z);
         var needResupply = state.mission === 'BOMBER' && state.bombs <= 0 && !state.detonated && !state.victory;
-        /* HOME beacon pillar + pulsing pad ring while the bomber must
-           return (pillar hides once parked so it doesn't fill the
-           cockpit view during the service). */
-        if (homeBeacon) homeBeacon.visible = needResupply && !state.onPad;
+        /* HOME beacon pillar + light gate + pulsing pad ring while the
+           bomber needs service (bay not full, damaged, or battery
+           spent) — fly through the glowing rings to rearm in the air.
+           The pillar hides once parked so it doesn't fill the cockpit
+           view during a pad service. */
+        var gateActive = needsService() && state.inField && !state.detonated && !state.victory;
+        if (homeBeacon) homeBeacon.visible = gateActive && !state.onPad;
+        if (homeGate) {
+          homeGate.visible = gateActive && !state.onPad;
+          if (homeGate.visible) {
+            var gatePulse = REDUCED ? 0.8
+              : 0.62 + Math.sin(performance.now() / 240) * 0.28 + state.gateFlash * 0.9;
+            homeGateMats.forEach(function (m, mi) {
+              m.opacity = gatePulse * (mi % 2 === 0 && mi < 6 ? 0.95 : mi < 6 ? 0.12 : 0.45);
+            });
+            var gateScale = 1 + state.gateFlash * 0.22 +
+              (REDUCED ? 0 : Math.sin(performance.now() / 240) * 0.02);
+            homeGate.scale.set(gateScale, 1, gateScale);
+          }
+        }
         if (homeRingPulse) {
-          homeRingPulse.visible = needResupply || state.rearming;
+          homeRingPulse.visible = gateActive || state.rearming;
           if (homeRingPulse.visible) {
             var pulseK = REDUCED ? 1 : 1 + Math.sin(performance.now() / 260) * 0.13;
             homeRingPulse.scale.set(pulseK, pulseK, 1);
             homeRingPulse.material.opacity = REDUCED ? 0.8 : 0.55 + Math.sin(performance.now() / 260) * 0.3;
           }
         }
-        if (needResupply && !state.onPad && !state.bdaCam && home < 30 && !state.homeApproachMsg) {
+        if (needResupply && !state.onPad && !state.bdaCam && home < 42 && !state.homeApproachMsg) {
           state.homeApproachMsg = true;
-          flashFeed('HOME 上空 — 對準 H 標誌緩降落台');
-        } else if (home > 85) state.homeApproachMsg = false;
+          flashFeed('HOME 上空 — 直接穿過綠色光環自動補給');
+        } else if (home > 95) state.homeApproachMsg = false;
         var rssi = Math.max(6, Math.round(99 - home * 0.085 - Math.max(0, 26 - drone.pos.y) * 0.35));
         if (state.mission === 'KAMIKAZE') {
           $('osdVtx').textContent = '5.8G R4 5769';
@@ -5143,7 +5599,7 @@
         var nt = nearestTarget();
         $('osdTgt').textContent = state.rearming ? 'TGT: HOME 補給中 · 剩 ' + Math.max(0, state.rearmT).toFixed(1) + ' 秒'
           : state.onPad ? 'TGT: 發射台待命'
-          : needResupply ? 'TGT: HOME 起降台 · ' + Math.round(home) + ' m（落地補給）'
+          : needResupply ? 'TGT: HOME 光環 · ' + Math.round(home) + ' m（穿過補給）'
           : nt ? 'TGT: ' + nt.t.label + ' · ' + Math.round(nt.d) + ' m' : 'TGT: 全區淨空';
         var fwd = droneForward();
         var deg = (Math.atan2(fwd.x, -fwd.z) * 180 / Math.PI + 360) % 360;
@@ -5174,7 +5630,7 @@
         if (state.onPad && !state.detonated && gp.connected && gp.latched && !gp.armed) { warn.textContent = '** 油門未解鎖：先把油門拉到最低 **'; warn.classList.remove('hidden'); warn.classList.remove('blink'); }
         else if (state.rearming) { warn.textContent = '** HOME 補給中 · 剩 ' + Math.max(0, state.rearmT).toFixed(1) + ' 秒 **'; warn.style.color = '#6ee7a0'; warn.classList.remove('hidden'); warn.classList.remove('blink'); }
         else if (state.underFire > 0 && !state.detonated) { warn.textContent = '** UNDER FIRE // 遭射擊 **'; warn.classList.remove('hidden'); warn.classList.add('blink'); }
-        else if (needResupply && !state.onPad && !state.bdaCam) { warn.textContent = home < 30 ? '** 對準 H 標誌 · 緩降落台補給 **' : '** 彈藥耗盡 · 回 HOME 補給 **'; warn.style.color = '#fcd34d'; warn.classList.remove('hidden'); warn.classList.add('blink'); }
+        else if (needResupply && !state.onPad && !state.bdaCam) { warn.textContent = home < 42 ? '** 穿過 HOME 綠色光環補給 **' : '** 彈藥耗盡 · 回 HOME 穿光環補給 **'; warn.style.color = '#fcd34d'; warn.classList.remove('hidden'); warn.classList.add('blink'); }
         else if (!state.onPad && !state.detonated && agl < 3.2 && speed > 9 && home > 35) { warn.textContent = '** PULL UP // 高度過低 **'; warn.classList.remove('hidden'); warn.classList.remove('blink'); }
         else if (totalV < 20.5 && !state.onPad && !state.detonated) { warn.textContent = state.mission === 'BOMBER' ? '** LOW BATTERY · 回 HOME 換電池 **' : '** LOW BATTERY // 電壓過低 **'; warn.classList.remove('hidden'); warn.classList.add('blink'); }
         else warn.classList.add('hidden');
@@ -5209,7 +5665,9 @@
           g.fillStyle = t.type === 'HOUSE' ? '#fbbf24'
                       : t.type === 'ARTY' ? '#fb923c'
                       : t.type === 'BUNKER' ? '#c084fc'
-                      : t.type === 'AA' ? '#22d3ee' : '#f87171';
+                      : t.type === 'AA' ? '#22d3ee'
+                      : t.type === 'HELI' ? '#a3e635'
+                      : t.type === 'SHIP' ? '#38bdf8' : '#f87171';
           g.save(); g.translate(x, y); g.rotate(Math.PI / 4); g.fillRect(-2.6, -2.6, 5.2, 5.2); g.restore();
         });
         /* HOME pad on the map (bomber only): a quiet H while armed,
@@ -5670,11 +6128,10 @@
         wrap.style.transform = '';
         var home = Math.hypot(drone.pos.x - PAD.x, drone.pos.z - PAD.z);
         var agl = drone.pos.y - terrainH(drone.pos.x, drone.pos.z);
-        // Real 5.8G analog snow: clearly VISIBLE at all times, heavier with
-        // range / low altitude / damage. (Was: base .03 capped at alpha
-        // .15, then CSS multiplied it by .16 again — effectively ~2%,
-        // which is why the grain had "disappeared".)
-        var intensity = 0.26 + Math.min(0.28, home / 1600) + (agl < 5 ? 0.07 : 0) + state.damage * 0.0015;
+        // Real 5.8G analog snow, at HALF the previous strength (pilot
+        // feedback: the grain was swamping the picture). Still heavier
+        // with range / low altitude / damage, just half as much of it.
+        var intensity = 0.13 + Math.min(0.14, home / 3200) + (agl < 5 ? 0.035 : 0) + state.damage * 0.00075;
         // Fresh grain EVERY frame so it shimmers like live RF snow.
         var d = noiseImg.data, bwMode = state.colorMode === 'BW';
         for (var i = 0; i < d.length; i += 4) {
@@ -5692,26 +6149,26 @@
         }
         noiseOffCtx.putImageData(noiseImg, 0, 0);
         noiseCtx.clearRect(0, 0, noiseCanvas.width, noiseCanvas.height);
-        noiseCtx.globalAlpha = Math.min(0.62, intensity);
+        noiseCtx.globalAlpha = Math.min(0.31, intensity);
         noiseCtx.imageSmoothingEnabled = true;
         noiseCtx.drawImage(noiseOff, 0, 0, noiseCanvas.width, noiseCanvas.height);
         noiseCtx.globalAlpha = 1;
         // Slow sync bar perpetually rolling through the picture
         var rollY = (frameNo * 5) % (noiseCanvas.height + 160) - 80;
         var rg = noiseCtx.createLinearGradient(0, rollY - 42, 0, rollY + 42);
-        rg.addColorStop(0, 'rgba(255,255,255,0)'); rg.addColorStop(0.5, 'rgba(255,255,255,.085)'); rg.addColorStop(1, 'rgba(255,255,255,0)');
+        rg.addColorStop(0, 'rgba(255,255,255,0)'); rg.addColorStop(0.5, 'rgba(255,255,255,.042)'); rg.addColorStop(1, 'rgba(255,255,255,0)');
         noiseCtx.fillStyle = rg;
         noiseCtx.fillRect(0, rollY - 42, noiseCanvas.width, 84);
         // Random breakup: bright tear band + a dark dropout line
-        if (Math.random() < 0.05 + intensity * 0.10) {
+        if (Math.random() < 0.025 + intensity * 0.10) {
           var y = Math.random() * noiseCanvas.height;
-          noiseCtx.fillStyle = 'rgba(255,255,255,' + (0.10 + Math.random() * 0.18) + ')';
+          noiseCtx.fillStyle = 'rgba(255,255,255,' + (0.05 + Math.random() * 0.09) + ')';
           noiseCtx.fillRect(0, y, noiseCanvas.width, 3 + Math.random() * 16);
-          noiseCtx.fillStyle = 'rgba(0,0,0,' + (0.12 + Math.random() * 0.15) + ')';
+          noiseCtx.fillStyle = 'rgba(0,0,0,' + (0.06 + Math.random() * 0.075) + ')';
           noiseCtx.fillRect(0, y + 20 + Math.random() * 30, noiseCanvas.width, 2 + Math.random() * 5);
           // The whole picture jumps sideways for a frame — classic
           // analog sync loss, sells the RF feed more than grain alone.
-          if (!REDUCED) wrap.style.transform = 'translateX(' + ((Math.random() - 0.5) * 14).toFixed(1) + 'px)';
+          if (!REDUCED) wrap.style.transform = 'translateX(' + ((Math.random() - 0.5) * 7).toFixed(1) + 'px)';
         }
       }
 
@@ -5798,7 +6255,7 @@
                   state.bomberDown = false;
                   $('btnCamView').textContent = '視角：前向飛行鏡';
                 }
-                flashFeed('彈藥耗盡 — 依 HOME 標記返航，落地補給再戰');
+                flashFeed('彈藥耗盡 — 依 HOME 標記返航，穿過光環補給再戰');
               }
             }
           }
@@ -5922,7 +6379,8 @@
         tracers: tracers, fireTracer: fireTracer,
         wreckParts: wreckParts, scene: scene, gp: gp, pollGamepad: pollGamepad,
         dropBomb: dropBomb, landAtHome: landAtHome, PAD: PAD,
-        homeBeacon: homeBeacon, homeRingPulse: homeRingPulse };
+        checkGateResupply: checkGateResupply, needsService: needsService,
+        homeBeacon: homeBeacon, homeRingPulse: homeRingPulse, homeGate: homeGate };
       animate();
       }, 10);
     });
