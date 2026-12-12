@@ -254,6 +254,24 @@
         background: rgba(30,34,30,.9); border: 1.5px solid #4b584b; color: #c9d4c9; font-weight: bold; font-size: 12.5px;
       }
       .seg-btn.on { background: rgba(6,44,30,.9); border-color: #34d399; color: #a7f3d0; }
+      .panel button:focus-visible { outline: 2px solid #fcd34d; outline-offset: 2px; }
+      /* Gamepad / RC transmitter panel: full-width row under the other
+         settings, live channel bars so the pilot can verify every axis
+         (and the calibration wizard) before launching. */
+      .cfg-wide { grid-column: 1 / -1; }
+      #padStatus { margin-top: 8px; font-size: 12px; line-height: 1.6; color: #a7f3d0; font-family: 'Noto Sans TC', sans-serif; }
+      #padStatus.off { color: #93a093; }
+      .pad-bars { margin-top: 9px; display: grid; gap: 5px; }
+      .pad-bar-row { display: flex; align-items: center; gap: 8px; font-size: 10.5px; }
+      .pad-bar-row .pb-lab { width: 44px; flex-shrink: 0; color: #fcd34d; font-weight: bold; letter-spacing: .06em; }
+      .pad-bar-row .pb-val { width: 46px; flex-shrink: 0; text-align: right; color: #c9d4c9; }
+      .pb-track { position: relative; flex: 1; height: 12px; border-radius: 6px; background: #10150f; border: 1px solid #2c352c; overflow: hidden; }
+      .pb-track .pb-centre { position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: rgba(255,255,255,.35); }
+      .pb-fill { position: absolute; top: 0; bottom: 0; left: 50%; width: 0; background: #34d399; }
+      .pb-fill.thr { left: 0; background: #f59e0b; }
+      #padWiz { margin-top: 10px; padding: 11px 12px; border-radius: 10px; background: rgba(62,36,4,.55); border: 1.5px solid rgba(251,191,36,.65); }
+      #padWizTxt { font-size: 13.5px; font-weight: bold; line-height: 1.65; color: #fde68a; font-family: 'Noto Sans TC', sans-serif; }
+      #padWiz .seg-row { margin-top: 8px; }
       .panel-foot { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; align-items: stretch; }
       .btn-launch {
         font-family: inherit; flex: 1 1 220px; cursor: pointer; border: none; border-radius: 12px; padding: 15px 18px; min-height: 52px;
@@ -508,6 +526,31 @@
               <button id="btnSound" type="button" class="seg-btn on">音效：開啟</button>
             </div>
           </div>
+          <div class="cfg cfg-wide">
+            <div class="cfg-title"><span>6. 手柄／遙控器搖桿（電腦）</span><span class="cfg-sub" id="padSub">未偵測到裝置</span></div>
+            <div id="padStatus" class="off">接上 Xbox／PS 手柄，或把遙控器切到 USB 搖桿模式接上電腦（藍牙也可以），再按任意鍵或撥動開關喚醒，瀏覽器才會交出裝置。若一直偵測不到，換 Chrome／Edge 直接開啟本頁再試。</div>
+            <div class="pad-bars" aria-hidden="true">
+              <div class="pad-bar-row"><span class="pb-lab">THR</span><div class="pb-track"><div class="pb-fill thr" id="barThr"></div></div><span class="pb-val" id="valThr">0%</span></div>
+              <div class="pad-bar-row"><span class="pb-lab">YAW</span><div class="pb-track"><div class="pb-centre"></div><div class="pb-fill" id="barYaw"></div></div><span class="pb-val" id="valYaw">0%</span></div>
+              <div class="pad-bar-row"><span class="pb-lab">PITCH</span><div class="pb-track"><div class="pb-centre"></div><div class="pb-fill" id="barPitch"></div></div><span class="pb-val" id="valPitch">0%</span></div>
+              <div class="pad-bar-row"><span class="pb-lab">ROLL</span><div class="pb-track"><div class="pb-centre"></div><div class="pb-fill" id="barRoll"></div></div><span class="pb-val" id="valRoll">0%</span></div>
+            </div>
+            <div id="padWiz" class="hidden">
+              <div id="padWizTxt"></div>
+              <div class="seg-row">
+                <button id="btnPadWizSkip" type="button" class="seg-btn hidden">跳過此項</button>
+                <button id="btnPadWizCancel" type="button" class="seg-btn">取消校正</button>
+              </div>
+            </div>
+            <div class="seg-row">
+              <button id="btnPadCal" type="button" class="seg-btn">校正通道</button>
+              <button id="btnPadPreset" type="button" class="seg-btn">通道預設：自動</button>
+              <button id="btnPadDead" type="button" class="seg-btn">死區：中</button>
+            </div>
+            <p>標準手柄：左右桿依上方美國手／日本手設定，油門先拉到最低解鎖，放開回中＝懸停。A／RT 引爆・投彈，X 切換視角，Y 目標標記，RB 新機，Start／B 選單；選單中用十字鍵移動、A 確認。<br>
+            遙控器搖桿：按「校正通道」依序推桿指定油門／Yaw／Pitch／Roll，開關可指定為引爆・投彈；油門是真實行程，懸停約在 37%。校正只記在本次開啟期間，重新整理後要再校正一次（或用 AETR／TAER 預設）。<br>
+            鍵盤：WASD＝左桿、方向鍵＝右桿、空白鍵引爆・投彈、V 視角、R 新機、Esc 選單。手柄接管後以手柄為準，觸控搖桿可暫時接管。</p>
+          </div>
         </div>
 
         <div class="panel-foot">
@@ -588,6 +631,29 @@
         underFire: 0, shake: 0, hitFlash: 0,
         lastKillName: '', menuAngle: 0,
         victory: false
+      };
+
+      /* Gamepad / RC-transmitter input (Gamepad API). Declared up here
+         because respawnDrone()/triggerDetonation() reset or rumble it;
+         the polling + calibration logic lives with the other controls.
+         thrRaw is the physical throttle travel 0..1, thr the effective
+         throttle after the gamepad hover curve; yaw/pitch/roll are
+         -1..1 with pitch + = nose down (stick pushed forward).
+         armed = throttle has been pulled to the bottom since the last
+         respawn/connect (real-FPV arm check, stops a centred gamepad
+         stick launching the drone the moment the field opens).
+         latched = the pilot has actually moved/pressed this device, so
+         a pad merely plugged in never steals keyboard/touch control. */
+      var gp = {
+        index: -1, id: '', standard: false, connected: false,
+        axes: [], buttons: [], prevButtons: [], baseAxes: [],
+        thr: 0, thrRaw: 0, yaw: 0, pitch: 0, roll: 0,
+        armed: false, latched: false,
+        preset: 'AUTO',           // AUTO | AETR | TAER | CUSTOM
+        dead: 0.12, deadIdx: 1,   // deadzone: 小 .06 / 中 .12 / 大 .20
+        cal: null,                // calibrated channel map (CUSTOM)
+        wiz: null,                // calibration wizard state
+        statusCache: ''
       };
 
       /* ---------------- Audio (synth) ---------------- */
@@ -3488,6 +3554,7 @@
         drone.angVel.set(0, 0, 0);
         state.onPad = true; state.detonated = false; state.orbitCam = false; state.bdaCam = false;
         state.autoHover = false;
+        gp.armed = false; // gamepad/RC throttle must visit the bottom before it is live again
         var hbR = document.getElementById('btnHover');
         if (hbR) { hbR.classList.remove('on'); hbR.textContent = '起飛・懸停'; }
         state.throttle = 0; state.mahUsed = 0; state.damage = 0; state.flightTime = 0;
@@ -3516,6 +3583,7 @@
         // No camera shake on the kill orbit: the success view must be
         // steady and clear, not juddering behind snow.
         state.shake = 0;
+        gpRumble(1, 0.55, 380);
         state.detReason = reason;
         state.detKilled = killed;
       }
@@ -3534,6 +3602,7 @@
         bm.quaternion.copy(drone.quat);
         scene.add(bm);
         bombList.push({ mesh: bm, vel: drone.vel.clone() });
+        gpRumble(0.25, 0.5, 130);
         updateScoreBadges();
       }
       function stepPhysics(dt) {
@@ -4025,27 +4094,390 @@
       }
       bindStick($('leftPad'), state.leftStick, 'L');
       bindStick($('rightPad'), state.rightStick, 'R');
+
+      /* ---------------- Gamepad + RC transmitter (Gamepad API) ----------------
+         Two device families, one function set (thr/yaw/pitch/roll):
+         - Standard-mapping pads (Xbox / PlayStation / Switch Pro): axes
+           0-3 are the two sticks, mapped onto the on-screen left/right
+           sticks so the 美國手/日本手 setting applies exactly as touch.
+           The spring-centred throttle stick gets a hover curve: centre
+           = hover throttle (~37%, thrust = gravity), full up = 100%.
+         - Generic HID joysticks (RadioMaster/EdgeTX in USB joystick
+           mode, DJI FPV RC, ...): channel order varies by transmitter
+           setup (AETR vs TAER ...), so AETR/TAER presets are offered
+           and the calibration wizard assigns each function by moving
+           the real stick — direction and throttle endpoints included.
+           Throttle stays linear here: it is a real gimbal with travel.
+         Buttons: standard pads get the full map (see menu help); a
+         transmitter's switches are unknown, so none of them can
+         detonate/drop until the wizard assigns one on purpose.
+         Polling runs once per animation frame (menu included, for the
+         live bars + wizard); stepControls() only reads the snapshot. */
+      function gpClamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+      function gpAxial(v, dead) {
+        var m = Math.abs(v);
+        if (m <= dead) return 0;
+        return gpClamp((m - dead) / (1 - dead), 0, 1) * (v < 0 ? -1 : 1);
+      }
+      function gpRadial(x, y, dead) {
+        var m = Math.hypot(x, y);
+        if (m <= dead || m === 0) return [0, 0];
+        var s = gpClamp((m - dead) / (1 - dead), 0, 1) / m;
+        return [x * s, y * s];
+      }
+      function gpHoverCurve(r) { // gamepad throttle travel -> throttle, centre = hover
+        return r < 0.5 ? 0.37 * (r / 0.5) : 0.37 + 0.63 * ((r - 0.5) / 0.5);
+      }
+      function gpPresetMap(name) {
+        // EdgeTX-style channel orders. Signs assume the usual USB
+        // joystick convention (pitch stick forward = axis negative);
+        // the wizard overrides all of this when it guesses wrong.
+        if (name === 'TAER') return { thr: { axis: 0, min: -1, max: 1 }, roll: { axis: 1, sign: 1, center: 0 }, pitch: { axis: 2, sign: -1, center: 0 }, yaw: { axis: 3, sign: 1, center: 0 }, fireBtn: -1 };
+        return { roll: { axis: 0, sign: 1, center: 0 }, pitch: { axis: 1, sign: -1, center: 0 }, thr: { axis: 2, min: -1, max: 1 }, yaw: { axis: 3, sign: 1, center: 0 }, fireBtn: -1 }; // AETR
+      }
+      function gpChannelMap() {
+        if (gp.preset === 'CUSTOM' && gp.cal) return gp.cal;
+        if (gp.preset === 'AETR' || gp.preset === 'TAER') return gpPresetMap(gp.preset);
+        return gp.standard ? null : gpPresetMap('AETR'); // AUTO: standard sticks, else AETR guess
+      }
+      function gpAxis(i) { return (i >= 0 && i < gp.axes.length) ? gp.axes[i] : 0; }
+      function gpComputeFunctions() {
+        var map = gpChannelMap();
+        if (!map) { // standard sticks -> functions via the 美國手/日本手 layout
+          var ls = gpRadial(gpAxis(0), -gpAxis(1), gp.dead);
+          var rs = gpRadial(gpAxis(2), -gpAxis(3), gp.dead);
+          var thrStickY = state.stickMode === 'US' ? ls[1] : rs[1];
+          gp.thrRaw = gpClamp((thrStickY + 1) / 2, 0, 1);
+          gp.thr = gpHoverCurve(gp.thrRaw);
+          gp.yaw = ls[0];
+          gp.pitch = state.stickMode === 'US' ? rs[1] : ls[1];
+          gp.roll = rs[0];
+        } else { // channel map (transmitter / custom)
+          var span = map.thr.max - map.thr.min;
+          gp.thrRaw = span ? gpClamp((gpAxis(map.thr.axis) - map.thr.min) / span, 0, 1) : 0;
+          gp.thr = gp.thrRaw;
+          var d = gp.dead / 2; // gimbals are precise; half the pad deadzone
+          gp.yaw = gpAxial((gpAxis(map.yaw.axis) - map.yaw.center) * map.yaw.sign, d);
+          gp.pitch = gpAxial((gpAxis(map.pitch.axis) - map.pitch.center) * map.pitch.sign, d);
+          gp.roll = gpAxial((gpAxis(map.roll.axis) - map.roll.center) * map.roll.sign, d);
+        }
+        if (gp.thrRaw < 0.08) gp.armed = true;
+      }
+      function gpShortName(id) {
+        var s = String(id || 'Gamepad').split('(')[0].trim();
+        return s.length > 42 ? s.slice(0, 42) + '…' : s;
+      }
+      function gpSetStatus() {
+        var el = $('padStatus'), sub = $('padSub');
+        if (!el || !sub) return;
+        var txt, subTxt;
+        if (!gp.connected) {
+          subTxt = '未偵測到裝置';
+          txt = '接上 Xbox／PS 手柄，或把遙控器切到 USB 搖桿模式接上電腦（藍牙也可以），再按任意鍵或撥動開關喚醒，瀏覽器才會交出裝置。若一直偵測不到，換 Chrome／Edge 直接開啟本頁再試。';
+        } else {
+          subTxt = gp.standard && gp.preset === 'AUTO' ? '標準手柄已連線' : '搖桿已連線 · ' + (gp.preset === 'CUSTOM' ? '自訂校正' : gp.preset === 'AUTO' ? 'AETR 預設' : gp.preset + ' 預設');
+          txt = '已連線：' + gpShortName(gp.id) + ' · ' + (gp.standard ? '標準手柄' : '遙控器／通用搖桿') +
+            ' · ' + gp.axes.length + ' 軸 ' + gp.buttons.length + ' 鍵' +
+            (gp.latched ? (gp.armed ? ' · 油門已解鎖' : ' · 油門未解鎖（先拉到最低）') : ' · 推動搖桿或按任意鍵接管');
+        }
+        if (txt !== gp.statusCache) {
+          gp.statusCache = txt;
+          el.textContent = txt;
+          el.classList.toggle('off', !gp.connected);
+          sub.textContent = subTxt;
+        }
+      }
+      function gpPaintBars() {
+        if (menuModal.classList.contains('hidden')) return;
+        function bipolar(barId, valId, v) {
+          var bar = $(barId);
+          if (v >= 0) { bar.style.left = '50%'; bar.style.width = (v * 50) + '%'; }
+          else { bar.style.left = (50 + v * 50) + '%'; bar.style.width = (-v * 50) + '%'; }
+          $(valId).textContent = Math.round(v * 100) + '%';
+        }
+        $('barThr').style.width = (gp.thrRaw * 100) + '%';
+        $('valThr').textContent = Math.round(gp.thrRaw * 100) + '%';
+        bipolar('barYaw', 'valYaw', gp.yaw);
+        bipolar('barPitch', 'valPitch', gp.pitch);
+        bipolar('barRoll', 'valRoll', gp.roll);
+      }
+      function gpSelect(pad) {
+        gp.index = pad.index; gp.id = pad.id || ''; gp.standard = pad.mapping === 'standard';
+        gp.connected = true; gp.latched = false; gp.armed = false;
+        gp.axes = Array.prototype.slice.call(pad.axes || []);
+        gp.buttons = Array.prototype.map.call(pad.buttons || [], function (b) { return b.pressed || b.value > 0.5; });
+        gp.prevButtons = gp.buttons.slice(); // the waking press is consumed, never an action
+        gp.baseAxes = gp.axes.slice();
+        gpComputeFunctions();
+        gpSetStatus();
+        if (state.inField) flashFeed('搖桿已連線：' + gpShortName(gp.id));
+      }
+      function gpDisconnect() {
+        var wasLatched = gp.latched;
+        gp.connected = false; gp.index = -1; gp.latched = false; gp.armed = false;
+        gp.thr = 0; gp.thrRaw = 0; gp.yaw = 0; gp.pitch = 0; gp.roll = 0;
+        if (gp.wiz) gpWizCancel();
+        if (wasLatched) { // never leave the drone flying on a dead stick position
+          var L = state.leftStick, R = state.rightStick;
+          if (!L.active) { L.x = 0; L.y = state.stickMode === 'US' ? -1 : 0; }
+          if (!R.active) { R.x = 0; R.y = state.stickMode === 'US' ? 0 : -1; }
+          paintSticks();
+          if (state.inField) flashFeed('搖桿已斷線，油門歸零');
+        }
+        gpSetStatus();
+      }
+      function gpRumble(strong, weak, ms) {
+        if (!gp.connected || !navigator.getGamepads) return;
+        try {
+          var pads = navigator.getGamepads(), pad = pads && pads[gp.index];
+          var act = pad && pad.vibrationActuator;
+          if (act && act.playEffect) {
+            var p = act.playEffect('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: weak });
+            if (p && p.catch) p.catch(function () {});
+          }
+        } catch (err) {}
+      }
+      function gpMenuFocus(dir) {
+        var btns = Array.prototype.filter.call(menuModal.querySelectorAll('button'), function (b) {
+          return b.offsetParent !== null && !b.classList.contains('hidden');
+        });
+        if (!btns.length) return;
+        var i = btns.indexOf(document.activeElement);
+        i = i < 0 ? (dir > 0 ? 0 : btns.length - 1) : (i + dir + btns.length) % btns.length;
+        btns[i].focus();
+      }
+      function gpButtonAction(i) {
+        initAudio(); if (AC && AC.state === 'suspended') AC.resume();
+        if (state.bannerVisible) {
+          if (i === 0 || i === 9) $('btnBannerRespawn').click();
+          else if (i === 1) $('btnBannerMenu').click();
+          return;
+        }
+        if (!state.inField) { // menu
+          if (i === 12 || i === 14) gpMenuFocus(-1);
+          else if (i === 13 || i === 15) gpMenuFocus(1);
+          else if (i === 0) {
+            var ae = document.activeElement;
+            if (ae && ae.tagName === 'BUTTON' && menuModal.contains(ae)) ae.click();
+            else $('btnLaunch').click();
+          } else if (i === 9) $('btnLaunch').click();
+          return;
+        }
+        // in field
+        if (i === 0 || i === 7) fireAction();                    // A / RT: 引爆・投彈
+        else if (i === 1 || i === 9) openMenu();                 // B / Start: 選單
+        else if (i === 2) toggleCamera();                        // X: 視角
+        else if (i === 3 || i === 8) {                           // Y / Back: 目標標記
+          state.showCross = !state.showCross;
+          flashFeed(state.showCross ? '目標標記：開啟' : '目標標記：關閉');
+        }
+        else if (i === 5) { if (!state.bannerVisible) respawnDrone(); } // RB: 新機
+        else if (i === 4) {                                      // LB: 鏡頭仰角輪替
+          var tilts = [15, 25, 35], ti = tilts.indexOf(state.camTilt);
+          state.camTilt = tilts[(ti + 1) % tilts.length];
+          document.querySelectorAll('.tilt-btn').forEach(function (b) {
+            b.classList.toggle('on', parseInt(b.dataset.tilt, 10) === state.camTilt);
+          });
+          flashFeed('FPV 鏡頭仰角 ' + state.camTilt + '°');
+        }
+      }
+      /* Calibration wizard: assign each function by moving the real
+         stick to the named extreme and holding it briefly. Direction
+         and throttle endpoints come from the capture, so reversed
+         channels and short-travel gimbals both come out right. */
+      var GP_WIZ_STEPS = [
+        { key: 'thrMax', txt: '步驟 1/6：把油門桿推到最高，停住不動…' },
+        { key: 'thrMin', txt: '步驟 2/6：把油門桿拉到最低，停住不動…' },
+        { key: 'yaw', txt: '步驟 3/6：把 Yaw（方向）桿向右推到底，停住不動…' },
+        { key: 'pitch', txt: '步驟 4/6：把 Pitch 桿向前推到底（機頭下壓的方向），停住不動…' },
+        { key: 'roll', txt: '步驟 5/6：把 Roll 桿向右推到底，停住不動…' },
+        { key: 'fire', txt: '步驟 6/6（可跳過）：撥動要當「引爆／投彈」的開關，或按下方跳過。' }
+      ];
+      function gpWizShow() {
+        var box = $('padWiz');
+        if (!gp.wiz) { box.classList.add('hidden'); return; }
+        box.classList.remove('hidden');
+        $('padWizTxt').textContent = gp.wiz.msg || GP_WIZ_STEPS[gp.wiz.step].txt;
+        $('btnPadWizSkip').classList.toggle('hidden', !(gp.wiz.step === GP_WIZ_STEPS.length - 1));
+      }
+      function gpWizStart() {
+        if (!gp.connected) {
+          gp.wiz = { step: 0, msg: '尚未偵測到裝置：先接上手柄／遙控器並按任意鍵喚醒，再按「校正通道」。', idle: true };
+          gpWizShow();
+          return;
+        }
+        gp.wiz = { step: 0, base: gp.axes.slice(), candAxis: -1, candVal: 0, since: 0, data: {} };
+        gpWizShow();
+      }
+      function gpWizCancel() { gp.wiz = null; gpWizShow(); }
+      function gpWizNext() {
+        gp.wiz.step++;
+        gp.wiz.base = gp.axes.slice();
+        gp.wiz.candAxis = -1; gp.wiz.since = 0;
+        if (gp.wiz.step >= GP_WIZ_STEPS.length) { gpWizFinish(-1); return; }
+        gpWizShow();
+      }
+      function gpWizFinish(fireBtn) {
+        var d = gp.wiz.data;
+        gp.cal = {
+          thr: { axis: d.thrAxis, min: d.thrMinVal, max: d.thrMaxVal },
+          yaw: d.yaw, pitch: d.pitch, roll: d.roll,
+          fireBtn: fireBtn
+        };
+        gp.preset = 'CUSTOM';
+        $('btnPadPreset').textContent = '通道預設：自訂校正';
+        gp.wiz = null; gpWizShow();
+        gp.latched = true; gp.armed = false; // throttle is at the bottom after step 2, re-arms on next poll
+        gpComputeFunctions(); gpSetStatus();
+        if (state.inField) flashFeed('搖桿通道校正完成');
+      }
+      function gpWizPoll(nowMs, pressedEdges) {
+        var w = gp.wiz;
+        if (!w || w.idle) return;
+        var step = GP_WIZ_STEPS[w.step];
+        if (step.key === 'fire') {
+          if (pressedEdges.length) gpWizFinish(pressedEdges[0]);
+          return;
+        }
+        var candAxis = -1, candVal = 0, best = 0;
+        if (step.key === 'thrMin') {
+          candAxis = w.data.thrAxis;
+          candVal = gpAxis(candAxis);
+          best = Math.abs(candVal - w.data.thrMaxVal);
+          if (best < 0.9) candAxis = -1;
+        } else {
+          var used = {};
+          if (w.data.thrAxis !== undefined) used[w.data.thrAxis] = true;
+          ['yaw', 'pitch', 'roll'].forEach(function (k) { if (w.data[k]) used[w.data[k].axis] = true; });
+          for (var i = 0; i < gp.axes.length; i++) {
+            if (used[i]) continue;
+            var dev = Math.abs(gp.axes[i] - (w.base[i] || 0));
+            if (dev > best) { best = dev; candAxis = i; candVal = gp.axes[i]; }
+          }
+          if (best < 0.55) candAxis = -1;
+        }
+        if (candAxis < 0) { w.candAxis = -1; return; }
+        if (w.candAxis !== candAxis || Math.abs(candVal - w.candVal) > 0.1) {
+          w.candAxis = candAxis; w.candVal = candVal; w.since = nowMs;
+          return;
+        }
+        if (nowMs - w.since < 350) return; // hold the extreme briefly so endpoints are real
+        if (step.key === 'thrMax') { w.data.thrAxis = candAxis; w.data.thrMaxVal = candVal; }
+        else if (step.key === 'thrMin') { w.data.thrMinVal = candVal; }
+        else w.data[step.key] = { axis: candAxis, sign: candVal >= (w.base[candAxis] || 0) ? 1 : -1, center: w.base[candAxis] || 0 };
+        gpWizNext();
+      }
+      function pollGamepad() {
+        if (!navigator.getGamepads) return;
+        var pads;
+        try { pads = navigator.getGamepads(); } catch (err) { return; }
+        var list = [];
+        for (var i = 0; i < pads.length; i++) if (pads[i] && pads[i].connected) list.push(pads[i]);
+        if (!list.length) { if (gp.connected) gpDisconnect(); return; }
+        var cur = null;
+        list.forEach(function (p) { if (p.index === gp.index) cur = p; });
+        if (!cur) { gpSelect(list[0]); cur = list[0]; }
+        else if ((cur.id || '') !== gp.id || (cur.mapping === 'standard') !== gp.standard) {
+          gpSelect(cur); // a different device reused the same index
+        }
+        else if (list.length > 1 && !gp.wiz) {
+          // Another device asking for attention (button press or a big
+          // stick move) while the current one is idle takes over.
+          var curBusy = gp.buttons.some(Boolean) ||
+            gp.axes.some(function (v, j) { return Math.abs(v - (gp.baseAxes[j] || 0)) > 0.3; });
+          if (!curBusy) {
+            for (var k = 0; k < list.length; k++) {
+              var other = list[k];
+              if (other.index === gp.index) continue;
+              var wants = Array.prototype.some.call(other.buttons || [], function (b) { return b.pressed; }) ||
+                Array.prototype.some.call(other.axes || [], function (v) { return Math.abs(v) > 0.8; });
+              if (wants) { gpSelect(other); cur = other; break; }
+            }
+          }
+        }
+        gp.axes = Array.prototype.slice.call(cur.axes || []);
+        gp.buttons = Array.prototype.map.call(cur.buttons || [], function (b) { return b.pressed || b.value > 0.5; });
+        var edges = [];
+        gp.buttons.forEach(function (down, bi) { if (down && !gp.prevButtons[bi]) edges.push(bi); });
+        gp.prevButtons = gp.buttons.slice();
+        gpComputeFunctions();
+        if (!gp.latched && (edges.length || gp.axes.some(function (v, j) {
+          return Math.abs(v - (gp.baseAxes[j] || 0)) > 0.3;
+        }))) gp.latched = true;
+        if (gp.wiz) gpWizPoll(performance.now(), edges);
+        else if (edges.length) {
+          if (gp.standard) edges.forEach(gpButtonAction);
+          else {
+            var map = gpChannelMap();
+            if (map && map.fireBtn >= 0 && edges.indexOf(map.fireBtn) >= 0 && state.inField && !state.bannerVisible) {
+              initAudio(); if (AC && AC.state === 'suspended') AC.resume();
+              fireAction();
+            }
+          }
+        }
+        gpSetStatus();
+        gpPaintBars();
+      }
+      window.addEventListener('gamepadconnected', function () { pollGamepad(); });
+      window.addEventListener('gamepaddisconnected', function () { pollGamepad(); });
+      $('btnPadCal').addEventListener('click', gpWizStart);
+      $('btnPadWizCancel').addEventListener('click', gpWizCancel);
+      $('btnPadWizSkip').addEventListener('click', function () { if (gp.wiz && !gp.wiz.idle) gpWizFinish(-1); });
+      $('btnPadPreset').addEventListener('click', function () {
+        gp.preset = gp.preset === 'AUTO' ? 'AETR' : gp.preset === 'AETR' ? 'TAER' : 'AUTO';
+        this.textContent = '通道預設：' + (gp.preset === 'AUTO' ? '自動' : gp.preset);
+        gp.armed = false;
+        gpComputeFunctions(); gpSetStatus();
+      });
+      $('btnPadDead').addEventListener('click', function () {
+        var vals = [0.06, 0.12, 0.20], names = ['小', '中', '大'];
+        gp.deadIdx = (gp.deadIdx + 1) % vals.length;
+        gp.dead = vals[gp.deadIdx];
+        this.textContent = '死區：' + names[gp.deadIdx];
+        gpComputeFunctions();
+      });
+      gpSetStatus();
+
       function stepControls() {
         var L = state.leftStick, R = state.rightStick, K = state.keys;
         var lKeyY = (K['KeyW'] ? 1 : 0) - (K['KeyS'] ? 1 : 0);
         var lKeyX = (K['KeyD'] ? 1 : 0) - (K['KeyA'] ? 1 : 0);
         var rKeyY = (K['ArrowUp'] ? 1 : 0) - (K['ArrowDown'] ? 1 : 0);
         var rKeyX = (K['ArrowRight'] ? 1 : 0) - (K['ArrowLeft'] ? 1 : 0);
+        /* A latched gamepad/transmitter drives the on-screen sticks
+           (touch on a stick still overrides that stick); keyboard only
+           applies while no pad has taken over. */
+        var gpOn = gp.connected && gp.latched && !gp.wiz;
+        if (gpOn) {
+          var thrY = gp.thr * 2 - 1;
+          if (!L.active) {
+            L.x = gp.yaw;
+            L.y = state.stickMode === 'US' ? thrY : gp.pitch;
+          }
+          if (!R.active) {
+            R.x = gp.roll;
+            R.y = state.stickMode === 'US' ? gp.pitch : thrY;
+          }
+        }
         if (state.stickMode === 'US') {
-          if (!L.active) { if (lKeyY) L.y = THREE.MathUtils.clamp(L.y + lKeyY * 0.028, -1, 1); if (lKeyX || !K['_lx']) L.x = lKeyX * 0.85; }
-          if (!R.active) { R.y = rKeyY * 0.9; R.x = rKeyX * 0.9; }
+          if (!L.active && !gpOn) { if (lKeyY) L.y = THREE.MathUtils.clamp(L.y + lKeyY * 0.028, -1, 1); if (lKeyX || !K['_lx']) L.x = lKeyX * 0.85; }
+          if (!R.active && !gpOn) { R.y = rKeyY * 0.9; R.x = rKeyX * 0.9; }
           state.throttle = (L.y + 1) / 2; state.yawIn = expo(L.x);
           state.pitchIn = expo(R.y); state.rollIn = expo(R.x);
         } else {
-          if (!L.active) { L.y = lKeyY * 0.9; L.x = lKeyX * 0.85; }
-          if (!R.active) { if (rKeyY) R.y = THREE.MathUtils.clamp(R.y + rKeyY * 0.028, -1, 1); R.x = rKeyX * 0.9; }
+          if (!L.active && !gpOn) { L.y = lKeyY * 0.9; L.x = lKeyX * 0.85; }
+          if (!R.active && !gpOn) { if (rKeyY) R.y = THREE.MathUtils.clamp(R.y + rKeyY * 0.028, -1, 1); R.x = rKeyX * 0.9; }
           state.throttle = (R.y + 1) / 2; state.yawIn = expo(L.x);
           state.pitchIn = expo(L.y); state.rollIn = expo(R.x);
+        }
+        if (gpOn && !gp.armed) {
+          var thrTouch = isThrottleStickLeft() ? L.active : R.active;
+          if (!thrTouch) state.throttle = 0; // arm check: pull throttle to the bottom first
         }
         if (state.bdaCam) { state.throttle = 0.375; state.pitchIn = 0; state.rollIn = 0; state.yawIn = 0; }
         // One-tap takeoff / altitude hold for phone play: keeps ~12 m AGL
         // until the pilot grabs the throttle stick (which overrides it).
-        if (state.autoHover && !state.bdaCam) {
+        if (state.autoHover && !state.bdaCam && !gpOn) {
           var thrStick = isThrottleStickLeft() ? L : R;
           if (!thrStick.active) {
             var aglNow = drone.pos.y - terrainH(drone.pos.x, drone.pos.z);
@@ -4168,6 +4600,7 @@
         state.leftStick.y = US ? -1 : 0; state.rightStick.y = US ? 0 : -1;
         state.leftStick.active = false; state.rightStick.active = false;
         state.leftStick.owner = null; state.rightStick.owner = null;
+        gp.armed = false; // throttle changed hands: re-run the arm check on the new stick
         bindRefresh();
         paintSticks();
       });
@@ -4362,14 +4795,16 @@
         $('osdTimerLine').textContent = mm + ':' + ss;
         $('osdModeLine').textContent = '[' + state.flightMode + '] ' + (state.detonated ? 'SIGNAL LOST' : 'ARMED') +
           ' // ' + (state.stickMode === 'US' ? 'MODE 2' : 'MODE 1') + ' · ' + (state.mission === 'BOMBER' ? '投彈任務' : '突防任務') +
-          (state.autoHover ? ' · 自動懸停' : '');
+          (state.autoHover ? ' · 自動懸停' : '') +
+          (gp.connected && gp.latched ? (gp.standard && gp.preset === 'AUTO' ? ' · PAD' : ' · RC') + (gp.armed ? '' : ' 未解鎖') : '');
         // GPS readout (derived from home-pad datum)
         var lat = 48.3794 + (-drone.pos.z) * 0.0000089, lon = 31.1656 + drone.pos.x * 0.0000134;
         gpsEl.innerHTML = 'GPS ' + lat.toFixed(5) + 'N<br>' + lon.toFixed(5) + 'E · SAT 14 · HDOP 0.8';
         // warnings
         var agl = drone.pos.y - terrainH(drone.pos.x, drone.pos.z);
         var warn = $('osdWarn');
-        if (state.underFire > 0 && !state.detonated) { warn.textContent = '** UNDER FIRE // 遭射擊 **'; warn.classList.remove('hidden'); warn.classList.add('blink'); }
+        if (state.onPad && !state.detonated && gp.connected && gp.latched && !gp.armed) { warn.textContent = '** 油門未解鎖：先把油門拉到最低 **'; warn.classList.remove('hidden'); warn.classList.remove('blink'); }
+        else if (state.underFire > 0 && !state.detonated) { warn.textContent = '** UNDER FIRE // 遭射擊 **'; warn.classList.remove('hidden'); warn.classList.add('blink'); }
         else if (!state.onPad && !state.detonated && agl < 3.2 && speed > 9) { warn.textContent = '** PULL UP // 高度過低 **'; warn.classList.remove('hidden'); warn.classList.remove('blink'); }
         else if (totalV < 20.5 && !state.onPad && !state.detonated) { warn.textContent = '** LOW BATTERY // 電壓過低 **'; warn.classList.remove('hidden'); warn.classList.add('blink'); }
         else warn.classList.add('hidden');
@@ -4973,6 +5408,7 @@
           lastFrameT = nowS;
           elapsedT += dt;
           var tNow = elapsedT;
+          pollGamepad(); // once per frame, menu included (bars/wizard/buttons)
           acc += dt;
           var steps = 0;
           while (acc >= STEP && steps < 3) {
@@ -5006,7 +5442,7 @@
         respawnDrone: respawnDrone, fires: fires, setMap: setMap,
         buildWorld: buildWorld, terrainH: terrainH, spawnTargets: spawnTargets,
         flyingParts: flyingParts, pendingParts: pendingParts,
-        wreckParts: wreckParts, scene: scene };
+        wreckParts: wreckParts, scene: scene, gp: gp, pollGamepad: pollGamepad };
       animate();
       }, 10);
     });
