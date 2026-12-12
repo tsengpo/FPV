@@ -261,6 +261,9 @@
       .cfg-wide { grid-column: 1 / -1; }
       #padStatus { margin-top: 8px; font-size: 12px; line-height: 1.6; color: #a7f3d0; font-family: 'Noto Sans TC', sans-serif; }
       #padStatus.off { color: #93a093; }
+      #padDiag, #padRaw { margin-top: 6px; font-size: 11px; line-height: 1.55; color: #7d8a7d; font-family: 'Noto Sans TC', sans-serif; word-break: break-all; }
+      #padDirect { margin-top: 8px; font-size: 12.5px; line-height: 1.6; font-family: 'Noto Sans TC', sans-serif; }
+      #padDirect a { color: #6ee7b7; font-weight: bold; }
       .pad-bars { margin-top: 9px; display: grid; gap: 5px; }
       .pad-bar-row { display: flex; align-items: center; gap: 8px; font-size: 10.5px; }
       .pad-bar-row .pb-lab { width: 44px; flex-shrink: 0; color: #fcd34d; font-weight: bold; letter-spacing: .06em; }
@@ -528,7 +531,13 @@
           </div>
           <div class="cfg cfg-wide">
             <div class="cfg-title"><span>6. 手柄／遙控器搖桿（電腦）</span><span class="cfg-sub" id="padSub">未偵測到裝置</span></div>
-            <div id="padStatus" class="off">接上 Xbox／PS 手柄，或把遙控器切到 USB 搖桿模式接上電腦（藍牙也可以），再按任意鍵或撥動開關喚醒，瀏覽器才會交出裝置。若一直偵測不到，換 Chrome／Edge 直接開啟本頁再試。</div>
+            <div id="padStatus" class="off">尚未偵測到：① 先點一下本頁讓視窗取得焦點 ② 按手柄 A／✕ 鍵喚醒（只推搖桿，有些藍牙手柄不會醒）③ 確認藍牙是連到這台電腦、模式是 PC／XInput（iOS／鍵盤模式瀏覽器抓不到）④ 還不行就插 USB 線試，或換 Chrome／Edge 直接開啟本頁。遙控器請切 USB 搖桿模式接電腦。</div>
+            <div id="padDiag">偵測診斷：等待掃描…</div>
+            <div id="padRaw">原始輸入：等待掃描…</div>
+            <div id="padDirect" class="hidden">👉 手柄請用完整版開啟：<a href="https://tsengpo.github.io/FPV/" target="_blank" rel="noopener">tsengpo.github.io/FPV</a>（用 Chrome／Edge 直接開，不要用 Safari，也不要在 App 內嵌視窗裡開）</div>
+            <div class="seg-row">
+              <button id="btnPadRescan" type="button" class="seg-btn on">🔍 重新偵測手柄（按完再按手柄 A／✕ 鍵）</button>
+            </div>
             <div class="pad-bars" aria-hidden="true">
               <div class="pad-bar-row"><span class="pb-lab">THR</span><div class="pb-track"><div class="pb-fill thr" id="barThr"></div></div><span class="pb-val" id="valThr">0%</span></div>
               <div class="pad-bar-row"><span class="pb-lab">YAW</span><div class="pb-track"><div class="pb-centre"></div><div class="pb-fill" id="barYaw"></div></div><span class="pb-val" id="valYaw">0%</span></div>
@@ -653,7 +662,9 @@
         dead: 0.12, deadIdx: 1,   // deadzone: 小 .06 / 中 .12 / 大 .20
         cal: null,                // calibrated channel map (CUSTOM)
         wiz: null,                // calibration wizard state
-        statusCache: ''
+        statusCache: '', diagCache: '', rawCache: '', lastEvent: '',
+        pollCount: 0, lastError: '', lastPads: null,
+        ignoreIndex: -1, ignoreId: '' // pad the browser reported disconnected but still lists
       };
 
       /* ---------------- Audio (synth) ---------------- */
@@ -4192,13 +4203,107 @@
         var s = String(id || 'Gamepad').split('(')[0].trim();
         return s.length > 42 ? s.slice(0, 42) + '…' : s;
       }
+      /* Why a Bluetooth pad can be paired yet invisible here: Chrome/
+         Edge only hand a pad to a page after a button press while
+         that page has focus, cross-origin embedded frames (app
+         webviews / artifact iframes) are blocked by Permissions
+         Policy unless the host delegates `gamepad`, and pads in
+         iOS/keyboard mode never present as a gamepad at all. The
+         diagnostics line makes which of these is happening visible
+         instead of a bare 未偵測到裝置. */
+      function gpEmbedded() {
+        try { return window.self !== window.top; } catch (err) { return true; }
+      }
+      function gpBrowser() {
+        var ua = navigator.userAgent || '';
+        if (/Edg\//.test(ua)) return 'Edge';
+        if (/OPR\/|Opera/.test(ua)) return 'Opera';
+        if (/Firefox\/|FxiOS/.test(ua)) return 'Firefox';
+        if (/CriOS/.test(ua)) return 'Chrome（iOS，WebKit 核心）';
+        if (/Chrome\/|Chromium\//.test(ua)) return 'Chrome';
+        if (/Safari\//.test(ua)) return 'Safari';
+        return '其他瀏覽器';
+      }
+      function gpIsSafari() { return gpBrowser().indexOf('Safari') === 0; }
+      /* Safari/WebKit quirks: it often never hands a paired Bluetooth
+         pad to the page at all, and when it does, mapping is frequently
+         '' with a vendor id and non-standard axes/buttons counts — a
+         normal Xbox/PS pad then looked like an RC transmitter and got
+         the AETR channel guess. Recognise real gamepads by id (RC
+         transmitters excluded first: "DJI FPV Remote Controller"
+         contains "Controller") and read them with the standard
+         two-stick layout regardless of mapping. */
+      function gpLooksStandard(pad) {
+        if (!pad) return false;
+        if (pad.mapping === 'standard') return true;
+        var id = String(pad.id || '');
+        if (/radiomaster|edgetx|opentx|taranis|jumper|betafpv|remote controller|\bdji\b|tx16|boxer|zorro|pocket/i.test(id)) return false;
+        if (/xbox|playstation|dualsense|dualshock|wireless controller|pro controller|8bitdo|gamepad|controller|joy-?con|nintendo/i.test(id)) return true;
+        return (pad.axes || []).length >= 4 && (pad.buttons || []).length >= 14;
+      }
+      function gpPaintDiag(pads) {
+        var el = $('padDiag');
+        if (!el || menuModal.classList.contains('hidden')) return;
+        var found = [];
+        if (pads) for (var i = 0; i < pads.length; i++) if (pads[i]) found.push(pads[i]);
+        var slots = pads ? Array.prototype.map.call(pads, function (p, i) {
+          return p ? '#' + i + ' ' + gpShortName(p.id) : 'null';
+        }).join(', ') : '（無）';
+        var txt = '偵測診斷：瀏覽器 ' + gpBrowser() +
+          ' · Gamepad API ' + (navigator.getGamepads ? '✓' : '✗ 不支援') +
+          ' · 安全連線 ' + (window.isSecureContext ? '✓' : '✗') +
+          ' · ' + (gpEmbedded() ? '嵌入視窗（瀏覽器常封鎖手柄）' : '直接開啟 ✓') +
+          ' · 頁面焦點 ' + (document.hasFocus && document.hasFocus() ? '✓' : '✗ 先點一下本頁') +
+          ' · getGamepads() 長度 ' + (pads ? pads.length : '—') + '：[' + slots + ']' +
+          ' · 瀏覽器交出 ' + found.length + ' 台' +
+          (found.length ? '（' + found.map(function (p) {
+            return '#' + p.index + ' ' + gpShortName(p.id) + ' ' +
+              (p.mapping || (gpLooksStandard(p) ? 'mapping 空，以標準手柄佈局讀取' : '通用')) +
+              ' ' + (p.axes || []).length + '軸' + (p.buttons || []).length + '鍵' +
+              (p.connected ? '' : ' 未連線旗標');
+          }).join('；') + '）' : '') +
+          (gpIsSafari() && !found.length ? ' · ⚠ Safari 對藍牙手柄支援不完整，常連上了也不交出裝置，建議改用 Chrome／Edge 直接開啟完整版' : '') +
+          ' · 最近事件：' + (gp.lastEvent || '無（還沒收到手柄連線訊號）') +
+          ' · 掃描已跑 ' + (Math.floor(gp.pollCount / 30) * 30) + '+ 次（數字持續增加＝偵測有在跑）' +
+          (gp.lastError ? ' · ⚠ 偵測錯誤：' + gp.lastError : '');
+        if (txt !== gp.diagCache) { gp.diagCache = txt; el.textContent = txt; }
+        var rawEl = $('padRaw');
+        if (rawEl) {
+          var rawTxt;
+          if (!found.length) {
+            rawTxt = '原始輸入：無裝置（getGamepads() 全部是 null，瀏覽器沒有把手柄交給這個頁面）';
+          } else {
+            var rp = found[0];
+            found.forEach(function (p) { if (p.index === gp.index) rp = p; });
+            var pressed = [];
+            Array.prototype.forEach.call(rp.buttons || [], function (b, i) {
+              if (b.pressed || b.value > 0.05) pressed.push(i + ':' + b.value.toFixed(2));
+            });
+            rawTxt = '原始輸入 #' + rp.index + ' ' + gpShortName(rp.id) +
+              ' · axes [' + Array.prototype.map.call(rp.axes || [], function (v) { return v.toFixed(2); }).join(', ') + ']' +
+              ' · buttons 按下：' + (pressed.length ? pressed.join(', ') : '無') +
+              '（推搖桿／按鍵時這行應該即時變化）';
+          }
+          if (rawTxt !== gp.rawCache) { gp.rawCache = rawTxt; rawEl.textContent = rawTxt; }
+        }
+      }
       function gpSetStatus() {
         var el = $('padStatus'), sub = $('padSub');
         if (!el || !sub) return;
         var txt, subTxt;
         if (!gp.connected) {
           subTxt = '未偵測到裝置';
-          txt = '接上 Xbox／PS 手柄，或把遙控器切到 USB 搖桿模式接上電腦（藍牙也可以），再按任意鍵或撥動開關喚醒，瀏覽器才會交出裝置。若一直偵測不到，換 Chrome／Edge 直接開啟本頁再試。';
+          if (!navigator.getGamepads) {
+            txt = '目前瀏覽器：' + gpBrowser() + '，不支援 Gamepad API（或不是安全連線），藍牙手柄抓不到。請用電腦 Chrome／Edge 直接開啟本頁再連。';
+          } else if (gpIsSafari()) {
+            txt = '尚未偵測到：目前用 Safari 開啟，Safari 對藍牙手柄支援不完整，連上電腦了也常不交出裝置' +
+              (gpEmbedded() ? '，加上目前在嵌入視窗裡更會被封鎖' : '') +
+              '。可以先點一下本頁、按手柄 A／✕ 鍵喚醒，再按下方「重新偵測手柄」試一次；還抓不到就改用 Chrome／Edge 直接開啟下方連結的完整版，手柄通常馬上就抓得到。';
+          } else if (gpEmbedded()) {
+            txt = '尚未偵測到：目前在嵌入視窗（App 內嵌頁面）裡，瀏覽器通常封鎖手柄 API，藍牙連上了也交不出來。請用 Chrome／Edge 直接開啟下方連結的完整版，再按手柄 A／✕ 鍵喚醒。';
+          } else {
+            txt = '尚未偵測到：① 先點一下本頁讓視窗取得焦點 ② 按手柄 A／✕ 鍵喚醒（只推搖桿，有些藍牙手柄不會醒）③ 確認藍牙是連到這台電腦、模式是 PC／XInput（iOS／鍵盤模式瀏覽器抓不到）④ 還不行就插 USB 線試，或換 Chrome／Edge 直接開啟本頁。注意：每個分頁都要在該分頁按一次手柄鍵，瀏覽器才會把手柄交給該分頁——在別的網站（例如手柄測試頁）抓得到，不代表這個分頁已喚醒；請點下方「重新偵測手柄」後馬上按 A／✕ 鍵。遙控器請切 USB 搖桿模式接電腦。';
+          }
         } else {
           subTxt = gp.standard && gp.preset === 'AUTO' ? '標準手柄已連線' : '搖桿已連線 · ' + (gp.preset === 'CUSTOM' ? '自訂校正' : gp.preset === 'AUTO' ? 'AETR 預設' : gp.preset + ' 預設');
           txt = '已連線：' + gpShortName(gp.id) + ' · ' + (gp.standard ? '標準手柄' : '遙控器／通用搖桿') +
@@ -4211,6 +4316,8 @@
           el.classList.toggle('off', !gp.connected);
           sub.textContent = subTxt;
         }
+        var direct = $('padDirect');
+        if (direct) direct.classList.toggle('hidden', gp.connected || !(gpEmbedded() || gpIsSafari()));
       }
       function gpPaintBars() {
         if (menuModal.classList.contains('hidden')) return;
@@ -4227,7 +4334,7 @@
         bipolar('barRoll', 'valRoll', gp.roll);
       }
       function gpSelect(pad) {
-        gp.index = pad.index; gp.id = pad.id || ''; gp.standard = pad.mapping === 'standard';
+        gp.index = pad.index; gp.id = pad.id || ''; gp.standard = gpLooksStandard(pad);
         gp.connected = true; gp.latched = false; gp.armed = false;
         gp.axes = Array.prototype.slice.call(pad.axes || []);
         gp.buttons = Array.prototype.map.call(pad.buttons || [], function (b) { return b.pressed || b.value > 0.5; });
@@ -4327,7 +4434,7 @@
       }
       function gpWizStart() {
         if (!gp.connected) {
-          gp.wiz = { step: 0, msg: '尚未偵測到裝置：先接上手柄／遙控器並按任意鍵喚醒，再按「校正通道」。', idle: true };
+          gp.wiz = { step: 0, msg: '尚未偵測到裝置：先按上方「重新偵測手柄」，再按手柄 A／✕ 鍵喚醒，看到「已連線」後再按「校正通道」。若診斷顯示 Safari 或嵌入視窗，請改用 Chrome／Edge 開下方連結的完整版。', idle: true };
           gpWizShow();
           return;
         }
@@ -4393,16 +4500,38 @@
         gpWizNext();
       }
       function pollGamepad() {
-        if (!navigator.getGamepads) return;
+        gp.pollCount++;
+        try { gpPollInner(); } catch (err) {
+          gp.lastError = (err && err.message) || String(err);
+          gp.diagCache = '';
+          try { gpPaintDiag(gp.lastPads); } catch (err2) {}
+        }
+      }
+      function gpPollInner() {
+        if (!navigator.getGamepads) { gpPaintDiag(null); return; }
         var pads;
-        try { pads = navigator.getGamepads(); } catch (err) { return; }
+        try { pads = navigator.getGamepads(); } catch (err) {
+          gp.lastError = 'getGamepads() 拋錯：' + ((err && err.message) || err);
+          gpPaintDiag(null);
+          return;
+        }
+        gp.lastPads = pads;
         var list = [];
-        for (var i = 0; i < pads.length; i++) if (pads[i] && pads[i].connected) list.push(pads[i]);
-        if (!list.length) { if (gp.connected) gpDisconnect(); return; }
+        // Some browsers list a paired Bluetooth pad with connected=false
+        // until it wakes; accept any listed pad (connected ones first),
+        // except one already reported disconnected and still listed.
+        for (var i = 0; i < pads.length; i++) {
+          var p0 = pads[i];
+          if (!p0) continue;
+          if (!p0.connected && p0.index === gp.ignoreIndex && (p0.id || '') === gp.ignoreId) continue;
+          list.push(p0);
+        }
+        list.sort(function (a, b) { return (b.connected ? 1 : 0) - (a.connected ? 1 : 0); });
+        if (!list.length) { if (gp.connected) gpDisconnect(); gpSetStatus(); gpPaintDiag(pads); return; }
         var cur = null;
         list.forEach(function (p) { if (p.index === gp.index) cur = p; });
         if (!cur) { gpSelect(list[0]); cur = list[0]; }
-        else if ((cur.id || '') !== gp.id || (cur.mapping === 'standard') !== gp.standard) {
+        else if ((cur.id || '') !== gp.id || gpLooksStandard(cur) !== gp.standard) {
           gpSelect(cur); // a different device reused the same index
         }
         else if (list.length > 1 && !gp.wiz) {
@@ -4442,9 +4571,45 @@
         }
         gpSetStatus();
         gpPaintBars();
+        gpPaintDiag(pads);
       }
-      window.addEventListener('gamepadconnected', function () { pollGamepad(); });
-      window.addEventListener('gamepaddisconnected', function () { pollGamepad(); });
+      window.addEventListener('gamepadconnected', function (e) {
+        gp.ignoreIndex = -1; gp.ignoreId = '';
+        gp.lastEvent = '連線 ' + gpShortName(e.gamepad && e.gamepad.id) + ' @' + new Date().toLocaleTimeString('zh-TW', { hour12: false });
+        gp.diagCache = '';
+        pollGamepad();
+      });
+      window.addEventListener('gamepaddisconnected', function (e) {
+        gp.lastEvent = '斷線 ' + gpShortName(e.gamepad && e.gamepad.id) + ' @' + new Date().toLocaleTimeString('zh-TW', { hour12: false });
+        gp.diagCache = '';
+        if (e.gamepad && e.gamepad.index === gp.index) {
+          gp.ignoreIndex = e.gamepad.index; gp.ignoreId = e.gamepad.id || '';
+          gpDisconnect();
+        }
+        pollGamepad();
+      });
+      // Browsers only reveal a pad after interaction with a focused
+      // page; rescan the moment focus/interaction returns instead of
+      // relying on the frame loop alone (rAF pauses when occluded).
+      window.addEventListener('focus', pollGamepad);
+      document.addEventListener('visibilitychange', function () { if (!document.hidden) pollGamepad(); });
+      window.addEventListener('pointerdown', pollGamepad, { passive: true });
+      window.addEventListener('keydown', pollGamepad);
+      // Backup scan independent of the render loop: even if animate()
+      // stalls, detection (and the diagnostics counter) keeps running.
+      setInterval(pollGamepad, 500);
+      pollGamepad();
+      $('btnPadRescan').addEventListener('click', function () {
+        var btn = this;
+        try { window.focus(); } catch (err) {}
+        gp.lastEvent = '手動重新偵測（接著按手柄 A／✕ 鍵）';
+        gp.diagCache = ''; gp.statusCache = '';
+        pollGamepad();
+        btn.textContent = gp.connected ? '✓ 已偵測到：' + gpShortName(gp.id) : '掃描中…現在按手柄 A／✕ 鍵喚醒';
+        setTimeout(function () {
+          btn.textContent = '🔍 重新偵測手柄（按完再按手柄 A／✕ 鍵）';
+        }, 4000);
+      });
       $('btnPadCal').addEventListener('click', gpWizStart);
       $('btnPadWizCancel').addEventListener('click', gpWizCancel);
       $('btnPadWizSkip').addEventListener('click', function () { if (gp.wiz && !gp.wiz.idle) gpWizFinish(-1); });
