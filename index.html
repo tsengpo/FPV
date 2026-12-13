@@ -479,6 +479,15 @@
         .hamburger-btn { top: 6px; }
         .osd-top > .col:nth-child(2) { padding-top: 46px; }
       }
+    
+      #statsLine{font-size:12.5px;line-height:1.7;color:#d6e4d0;background:rgba(20,32,22,.55);
+        border:1px solid rgba(110,231,160,.25);border-radius:10px;padding:8px 10px;margin-top:8px}
+      #achList{font-size:12.5px;line-height:1.9;color:#cbd5c0;padding:6px 4px 0}
+      #achList .got{color:#fde68a}
+      #achList .miss{opacity:.45}
+      #osdLayer.hud-large .osd-text{font-size:15px !important}
+      #osdLayer.hud-large #osdTimerLine{font-size:14px !important}
+      #osdLayer.hud-large #osdAlert{font-size:14px !important}
     </style>
   </head>
   <body>
@@ -692,6 +701,21 @@
             遙控器搖桿：按「校正通道」依序推桿指定油門／Yaw／Pitch／Roll，開關可指定為引爆・投彈；油門是真實行程，懸停約在 37%。校正只記在本次開啟期間，重新整理後要再校正一次（或用 AETR／TAER 預設）。<br>
             鍵盤：WASD＝左桿、方向鍵＝右桿、空白鍵引爆・投彈、V 視角、R 新機、Esc 選單。手柄接管後以手柄為準，觸控搖桿可暫時接管。</p>
           </div>
+          <div class="cfg cfg-wide">
+            <div class="cfg-title"><span>8. 環境與個人化設定</span><span class="cfg-sub">即時生效 · 會記住</span></div>
+            <div class="seg-row">
+              <button id="btnSetWind" type="button" class="seg-btn on">風力：輕</button>
+              <button id="btnSetCam" type="button" class="seg-btn on">慣性鏡頭：輕</button>
+              <button id="btnSetJam" type="button" class="seg-btn on">電磁干擾：開</button>
+              <button id="btnSetHud" type="button" class="seg-btn">HUD 字體：標準</button>
+            </div>
+            <p>風力含陣風與地形亂流（高空／山地／海岸較明顯，貼地較穩）；慣性鏡頭是相機彈簧遲滯＋速度 FOV 擴張；電磁干擾來自存活的通訊站周邊（摧毀後消失，不奪操控）。</p>
+            <div id="statsLine">戰績統計載入中…</div>
+            <div class="seg-row">
+              <button id="btnAch" type="button" class="seg-btn">🏅 成就（0 / 8）點開清單</button>
+            </div>
+            <div id="achList" class="hidden"></div>
+          </div>
         </div>
 
         <div class="panel-foot">
@@ -752,6 +776,12 @@
         stickMode: 'US',           // US Mode2 | JP Mode1
         flightMode: 'ANGLE',       // ANGLE | ACRO
         payloadView: 'CLEAN',      // FULL | WIRES | CLEAN — default clean frame; warhead overlay is opt-in from the menu
+        wireStyle: -1,             // 0..4 trigger-wire silhouette, re-rolled per drone in respawnDrone()
+        windLevel: 1,              // 0 off | 1 light | 2 standard (personalisation, persisted)
+        camInertia: 1,             // 0 off | 1 light | 2 standard (REDUCED defaults to 0 below)
+        jammingOn: true,           // comms-station EW bubble on/off
+        hudLarge: false,
+        windSpeed: 0, jam: 0,
         camTilt: 25,
         colorMode: 'COLOR',        // COLOR | BW
         sound: true,
@@ -789,16 +819,102 @@
       /* Remembered control feel (sensitivity / deadzone only). */
       try {
         var savedPrefs = JSON.parse(window.localStorage.getItem('fpv-tactical-prefs-v1') || 'null');
+        if (REDUCED) state.camInertia = 0;
         if (savedPrefs) {
           if (isFinite(savedPrefs.sens)) state.sens = Math.min(1.6, Math.max(0.6, savedPrefs.sens));
           if (isFinite(savedPrefs.dead)) state.dead = Math.min(0.3, Math.max(0, savedPrefs.dead));
+          if (isFinite(savedPrefs.windLevel)) state.windLevel = Math.min(2, Math.max(0, savedPrefs.windLevel | 0));
+          if (isFinite(savedPrefs.camInertia)) state.camInertia = Math.min(2, Math.max(0, savedPrefs.camInertia | 0));
+          if (typeof savedPrefs.jammingOn === 'boolean') state.jammingOn = savedPrefs.jammingOn;
+          if (typeof savedPrefs.hudLarge === 'boolean') state.hudLarge = savedPrefs.hudLarge;
         }
       } catch (err) { /* private mode / blocked storage: session-only feel */ }
       function savePrefs() {
         try {
           window.localStorage.setItem('fpv-tactical-prefs-v1',
-            JSON.stringify({ sens: state.sens, dead: state.dead }));
+            JSON.stringify({ sens: state.sens, dead: state.dead, windLevel: state.windLevel,
+              camInertia: state.camInertia, jammingOn: state.jammingOn, hudLarge: state.hudLarge }));
         } catch (err) { /* storage unavailable: keep for this session */ }
+      }
+
+      /* ---- Trigger-wire silhouettes: five shapes, one per drone ---- */
+      var WIRE_STYLE_NAMES = ['窄V雙直線', '交叉X', '環圈式', '單主線＋短輔線', '折線Z字'];
+      function updatePayloadLabel() {
+        if (state.mission !== 'KAMIKAZE') return;
+        var el = document.getElementById('payloadViewTxt');
+        if (!el) return;
+        var nm = WIRE_STYLE_NAMES[state.wireStyle] || '—';
+        el.textContent = state.payloadView === 'FULL' ? 'PG-7V 彈頭 + 觸發銅線（' + nm + '）'
+          : state.payloadView === 'WIRES' ? '僅觸發銅線（' + nm + '）'
+          : '全淨空畫面（無彈頭 · 本機引線：' + nm + '）';
+      }
+      function pickWireStyle() {
+        var next;
+        do { next = Math.floor(Math.random() * WIRE_STYLE_NAMES.length); }
+        while (next === state.wireStyle);
+        state.wireStyle = next;
+        if (typeof rebuildDroneWires === 'function') rebuildDroneWires();
+        updatePayloadLabel();
+      }
+      /* ---- Lifetime stats, per-map/mission best, achievements ---- */
+      var ACH_DEFS = [
+        ['first', '首殺', '摧毀第一個目標'],
+        ['chain3', '戰術連鎖 ×3', '依 P1→P2→P3 順序連續擊毀 3 個'],
+        ['chain5', '戰術連鎖 ×5', '依順序連續擊毀 5 個'],
+        ['p1first', '先手壓制', '本局第一個擊毀的就是 P1 防空／碉堡'],
+        ['comms', '解除干擾', '摧毀通訊站建築'],
+        ['ammo', '彈藥庫殉爆', '摧毀彈藥庫房'],
+        ['lowkill', '貼地獵殺', '在離地 8 公尺內擊毀目標'],
+        ['victory', '全區淨空', '完成一局全清任務']
+      ];
+      var stats = { totalKills: 0, bestScore: 0, bestChain: 0, sorties: 0, ach: {}, best: {} };
+      try {
+        var savedStats = JSON.parse(window.localStorage.getItem('fpv-tactical-stats-v1') || 'null');
+        if (savedStats) {
+          ['totalKills', 'bestScore', 'bestChain', 'sorties'].forEach(function (k) {
+            if (isFinite(savedStats[k])) stats[k] = savedStats[k];
+          });
+          if (savedStats.ach) stats.ach = savedStats.ach;
+          if (savedStats.best) stats.best = savedStats.best;
+        }
+      } catch (err) { /* storage blocked: session-only stats */ }
+      function saveStats() {
+        try { window.localStorage.setItem('fpv-tactical-stats-v1', JSON.stringify(stats)); }
+        catch (err) { /* silent degrade */ }
+      }
+      function bestFor() {
+        return stats.best[state.map + '_' + state.mission] || { score: 0, chain: 0 };
+      }
+      function recordBest() {
+        var key = state.map + '_' + state.mission, b = bestFor(), dirty = false;
+        if (state.score > b.score) { b.score = state.score; dirty = true; }
+        if (state.chain > b.chain) { b.chain = state.chain; dirty = true; }
+        if (state.score > stats.bestScore) { stats.bestScore = state.score; dirty = true; }
+        if (state.chain > stats.bestChain) { stats.bestChain = state.chain; dirty = true; }
+        if (dirty) { stats.best[key] = b; saveStats(); }
+      }
+      var achQueue = [], achTimer = null;
+      function unlockAch(id) {
+        if (stats.ach[id]) return;
+        stats.ach[id] = 1; saveStats();
+        var def = null;
+        ACH_DEFS.forEach(function (d) { if (d[0] === id) def = d; });
+        achQueue.push('🏅 成就解鎖：' + (def ? def[1] : id));
+        if (!achTimer) {
+          var pump = function () {
+            var msg = achQueue.shift();
+            if (!msg) { achTimer = null; return; }
+            if (typeof flashFeed === 'function') flashFeed(msg);
+            achTimer = setTimeout(pump, 2800);
+          };
+          achTimer = setTimeout(pump, 350);
+        }
+        if (typeof updateScoreBadges === 'function') updateScoreBadges();
+      }
+      function achCount() {
+        var n = 0;
+        ACH_DEFS.forEach(function (d) { if (stats.ach[d[0]]) n++; });
+        return n;
       }
 
       /* Gamepad / RC-transmitter input (Gamepad API). Declared up here
@@ -1259,15 +1375,15 @@
       }
       var MAPS = {
         PLAIN:    { name: '平原戰線', fog: 0xbdb098, fogNear: 240, fogFar: 1280,
-                    sunElev: 13, sunAzim: 138, sunCol: 0xffd9a8, sunI: 2.05,
+                    sunElev: 11.5, sunAzim: 138, sunCol: 0xffc98f, sunI: 2.05,
                     hemiSky: 0xbfd4e6, hemiGnd: 0x54503a, hemiI: 0.58,
                     turbidity: 7.5, rayleigh: 2.4 },
-        MOUNTAIN: { name: '山地峽谷', fog: 0xaebdc4, fogNear: 190, fogFar: 1150,
+        MOUNTAIN: { name: '山地峽谷', fog: 0xa9bcc6, fogNear: 165, fogFar: 1150,
                     sunElev: 21, sunAzim: 118, sunCol: 0xffe7c4, sunI: 2.15,
                     hemiSky: 0xc3d6e8, hemiGnd: 0x4a4c3e, hemiI: 0.62,
                     turbidity: 5.5, rayleigh: 1.7 },
         COAST:    { name: '海岸登陸', fog: 0xc2d2cc, fogNear: 270, fogFar: 1420,
-                    sunElev: 29, sunAzim: 205, sunCol: 0xfff0d0, sunI: 2.25,
+                    sunElev: 24, sunAzim: 212, sunCol: 0xffe9c2, sunI: 2.25,
                     hemiSky: 0xcfe4ee, hemiGnd: 0x6a6450, hemiI: 0.66,
                     turbidity: 6.0, rayleigh: 1.9 }
       };
@@ -1459,6 +1575,10 @@
       /* ---------------- Environment props ---------------- */
       function shadowed(m) { m.castShadow = true; m.receiveShadow = true; return m; }
       var clouds = [];
+      var windFlags = [], beaconMats = [], cloudShadows = [];
+      var grassMesh = null, grassData = [];
+      var windVec = new THREE.Vector3(2, 0, 1), windT = 0;
+      var birds = [], birdCenter = new THREE.Vector3(60, 44, -90);
       function buildVegetation() {
         var map = state.map;
         var i, dummy = new THREE.Object3D();
@@ -1600,40 +1720,423 @@
           sp.userData.drift = 1 + Math.random() * 1.6;
           clouds.push(sp); worldGroup.add(sp);
         }
+        /* Swaying grass tufts (instanced, capped) + soft cloud shadows
+           that drift with the wind and conform to the terrain. */
+        var NG = REDUCED ? 90 : 220;
+        var grassG = new THREE.ConeGeometry(0.42, 1.25, 5);
+        grassG.translate(0, 0.6, 0);
+        var grassM = new THREE.MeshStandardMaterial({ color: 0x5a7038, roughness: 1, flatShading: true });
+        grassMesh = new THREE.InstancedMesh(grassG, grassM, NG);
+        grassData = [];
+        var gPlaced = 0, gGuard = 0;
+        while (gPlaced < NG && gGuard++ < 4000) {
+          var gx = (Math.random() - 0.5) * 640, gz = (Math.random() - 0.5) * 640;
+          if (Math.abs(gx) < 9 || Math.abs(gz) < 9) continue;
+          if (map === 'COAST' && gx < -62) continue;
+          var gy = terrainH(gx, gz);
+          if (map === 'MOUNTAIN' && gy > 40) continue;
+          if (map === 'COAST' && gy < 0.3) continue;
+          grassData.push({ x: gx, y: gy, z: gz, s: 0.8 + Math.random() * 1.1,
+            ph: Math.random() * 6.3, ry: Math.random() * 6.3 });
+          gPlaced++;
+        }
+        grassMesh.count = gPlaced;
+        worldGroup.add(grassMesh);
+        cloudShadows = [];
+        for (i = 0; i < 7; i++) {
+          var csr = 60 + Math.random() * 55;
+          var csGeo = new THREE.PlaneGeometry(csr * 2, csr * 1.5, 10, 8);
+          csGeo.rotateX(-Math.PI / 2);
+          var cs = new THREE.Mesh(csGeo, new THREE.MeshBasicMaterial({
+            color: 0x141c12, transparent: true, opacity: 0.21, map: softDot,
+            depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 }));
+          cs.position.set((Math.random() - 0.5) * 900, 0, (Math.random() - 0.5) * 900);
+          cs.renderOrder = 1;
+          cs.userData.base = csGeo.attributes.position.array.slice();
+          cloudShadows.push(cs); worldGroup.add(cs);
+        }
+        birdCenter.set(map === 'MOUNTAIN' ? 0 : map === 'COAST' ? -30 : 60,
+          map === 'MOUNTAIN' ? 52 : 44, map === 'COAST' ? 30 : -90);
       }
 
-      /* Village houses (non-target scenery + target houses built separately) */
-      function buildHouseMesh(w, h, d, wallHex, roofHex) {
+      /* ---- Building helpers (shared by village + target buildings) ---- */
+      function bMat(c, r, m) {
+        return new THREE.MeshStandardMaterial({ color: c, roughness: r == null ? 0.92 : r, metalness: m || 0 });
+      }
+      function bBox(g, w, h, d, x, y, z, mt, ry, rz) {
+        var ms = shadowed(new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mt));
+        ms.position.set(x, y, z);
+        if (ry) ms.rotation.y = ry;
+        if (rz) ms.rotation.z = rz;
+        g.add(ms); return ms;
+      }
+      function bCyl(g, rt, rb, h, seg, x, y, z, mt, rx, rz) {
+        var ms = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), mt));
+        ms.position.set(x, y, z);
+        if (rx) ms.rotation.x = rx;
+        if (rz) ms.rotation.z = rz;
+        g.add(ms); return ms;
+      }
+      function beamBetween(g, ax, ay, az, bx, by, bz, r, mt) {
+        var a = new THREE.Vector3(ax, ay, az), b = new THREE.Vector3(bx, by, bz);
+        var dir = new THREE.Vector3().subVectors(b, a), len = dir.length();
+        var ms = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 5), mt);
+        ms.position.copy(a).addScaledVector(dir, 0.5);
+        ms.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+        ms.castShadow = true; g.add(ms); return ms;
+      }
+      /* Flag on a pole; registered so updateAmbient can swing it with
+         the wind. headingRef = the group whose rotation.y is the
+         building heading (flag may sit in a roof subgroup). */
+      function makeFlag(parent, root, x, y, z, color, sc, keep) {
+        var poleM = bMat(0x3c4042, 0.5, 0.6);
+        bCyl(parent, 0.045, 0.06, 3.4 * sc, 6, x, y + 1.7 * sc, z, poleM);
+        var fg = new THREE.PlaneGeometry(1.7 * sc, 1.0 * sc, 6, 1);
+        fg.translate(0.85 * sc, 0, 0);
+        var flag = new THREE.Mesh(fg, new THREE.MeshStandardMaterial({
+          color: color, roughness: 0.85, side: THREE.DoubleSide }));
+        flag.position.set(x, y + 2.85 * sc, z);
+        flag.castShadow = true;
+        parent.add(flag);
+        windFlags.push({ mesh: flag, root: root, ph: Math.random() * 6.3, keep: !!keep });
+        return flag;
+      }
+      function gableRoof(g, w, d, rh, roofM, wallM) {
+        /* Solid prism (gable ends) + two sloped panels, origin at eave. */
+        var shape = new THREE.Shape();
+        shape.moveTo(-w / 2, 0); shape.lineTo(w / 2, 0); shape.lineTo(0, rh); shape.closePath();
+        var prism = shadowed(new THREE.Mesh(
+          new THREE.ExtrudeGeometry(shape, { depth: d, bevelEnabled: false }), wallM));
+        prism.position.z = -d / 2; g.add(prism);
+        var slopeLen = Math.hypot(w / 2 + 0.55, rh + 0.12);
+        var ang = Math.atan2(rh + 0.12, w / 2 + 0.55);
+        [-1, 1].forEach(function (sd) {
+          var panel = bBox(g, slopeLen, 0.18, d + 0.8,
+            sd * (w / 4 + 0.14), rh / 2 + 0.1, 0, roofM);
+          panel.rotation.z = -sd * ang;
+        });
+        bBox(g, 0.34, 0.2, d + 0.85, 0, rh + 0.14, 0, roofM);
+      }
+
+      /* Village houses: roof form / wing / porch / chimney / colours
+         vary by variant so the village stops looking copy-pasted. */
+      function buildHouseMesh(w, h, d, wallHex, roofHex, variant) {
+        variant = variant == null ? 0 : variant;
         var g = new THREE.Group();
-        var wallM = new THREE.MeshStandardMaterial({ color: wallHex, roughness: 0.94 });
-        var walls = shadowed(new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallM));
-        walls.position.y = h / 2; g.add(walls);
-        var trim = new THREE.Mesh(new THREE.BoxGeometry(w + 0.4, 0.32, d + 0.4), new THREE.MeshStandardMaterial({ color: 0x55504a, roughness: 0.9 }));
-        trim.position.y = h - 0.1; trim.castShadow = true; g.add(trim);
-        var roofM = new THREE.MeshStandardMaterial({ color: roofHex, roughness: 0.92, flatShading: true });
-        var roof = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.01, w * 0.78, h * 0.52, 4, 1), roofM));
-        roof.rotation.y = Math.PI / 4; roof.scale.z = d / w; roof.position.y = h + h * 0.26; g.add(roof);
-        var winM = new THREE.MeshStandardMaterial({ color: 0x1c2126, roughness: 0.25, metalness: 0.4 });
-        var litM = new THREE.MeshStandardMaterial({ color: 0xffca7a, emissive: 0xff9d2e, emissiveIntensity: 0.9 });
+        var wallM = bMat(wallHex, 0.94), roofM = bMat(roofHex, 0.92);
+        roofM.flatShading = true;
+        bBox(g, w + 0.6, 0.55, d + 0.6, 0, 0.24, 0, bMat(0x7c766a, 1));
+        var walls = bBox(g, w, h, d, 0, h / 2, 0, wallM);
+        var roof = new THREE.Group(); roof.position.y = h; g.add(roof);
+        if (variant === 1) {                       // hip roof
+          var hip = shadowed(new THREE.Mesh(
+            new THREE.CylinderGeometry(0.01, w * 0.78, h * 0.52, 4, 1), roofM));
+          hip.rotation.y = Math.PI / 4; hip.scale.z = d / w;
+          hip.position.y = h * 0.26; roof.add(hip);
+        } else if (variant === 2) {                // flat roof + parapet
+          bBox(roof, w + 0.5, 0.3, d + 0.5, 0, 0.15, 0, roofM);
+          bBox(roof, w + 0.5, 0.62, 0.28, 0, 0.45, d / 2 + 0.12, wallM);
+          bBox(roof, w + 0.5, 0.62, 0.28, 0, 0.45, -d / 2 - 0.12, wallM);
+          bBox(roof, 0.28, 0.62, d + 0.5, w / 2 + 0.12, 0.45, 0, wallM);
+          bBox(roof, 0.28, 0.62, d + 0.5, -w / 2 - 0.12, 0.45, 0, wallM);
+          bCyl(roof, 0.85, 0.85, 1.25, 10, -w * 0.28, 0.9, -d * 0.2, bMat(0x8d9296, 0.6, 0.4));
+          bBox(roof, 1.5, 0.85, 1.1, w * 0.26, 0.72, d * 0.18, bMat(0xb9bcba, 0.55, 0.35));
+        } else {                                   // gable roof
+          gableRoof(roof, w, d, h * 0.42, roofM, wallM);
+        }
+        var winM = bMat(0x1c2126, 0.25, 0.4);
+        var litM = new THREE.MeshStandardMaterial({
+          color: 0xffca7a, emissive: 0xff9d2e, emissiveIntensity: 0.9 });
+        var frameM = bMat(0x4c463c, 0.9);
         for (var fx = -1; fx <= 1; fx += 2) {
           for (var wy = 0; wy < 2; wy++) {
-            var win = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.05, 0.1), (fx + wy) % 2 === 0 ? litM : winM);
-            win.position.set(fx * w * 0.27, h * (0.38 + wy * 0.3), d / 2 + 0.04); g.add(win);
-            var win2 = win.clone(); win2.position.z = -d / 2 - 0.04; g.add(win2);
+            var lit = ((fx + wy + variant) % 3 === 0);
+            [-1, 1].forEach(function (fz) {
+              bBox(g, 1.4, 1.3, 0.08, fx * w * 0.27, h * (0.38 + wy * 0.3),
+                fz * (d / 2 + 0.02), frameM);
+              bBox(g, 1.15, 1.05, 0.1, fx * w * 0.27, h * (0.38 + wy * 0.3),
+                fz * (d / 2 + 0.05), lit ? litM : winM);
+            });
           }
+          bBox(g, 0.1, 1.05, 1.15, fx * (w / 2 + 0.04), h * 0.55, 0,
+            (fx + variant) % 2 === 0 ? litM : winM);
         }
-        var chim = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.9, 0.9), new THREE.MeshStandardMaterial({ color: 0x6b5a4a, roughness: 1 }));
-        chim.position.set(w * 0.24, h + h * 0.4, 0); chim.castShadow = true; g.add(chim);
+        bBox(g, 1.25, 2.35, 0.14, 0, 1.18, d / 2 + 0.05, bMat(0x4a3a28, 0.9));
+        bBox(g, 1.9, 0.28, 1.1, 0, 0.14, d / 2 + 0.55, bMat(0x7c766a, 1));
+        if (variant === 0 || variant === 2) {      // porch
+          bBox(g, 3.6, 0.16, 1.9, 0, 2.85, d / 2 + 0.95, roofM);
+          [-1.55, 1.55].forEach(function (px) {
+            bCyl(g, 0.09, 0.09, 2.85, 6, px, 1.42, d / 2 + 1.7, frameM);
+          });
+        }
+        if (variant === 1 || variant === 3) {      // side wing / annex
+          var wing = bBox(g, 3.6, h * 0.62, d * 0.72,
+            w / 2 + 1.75, h * 0.31, 0.4, wallM);
+          var wr = bBox(g, 4.1, 0.18, d * 0.72 + 0.7,
+            w / 2 + 1.75, h * 0.62 + 0.42, 0.4, roofM);
+          wr.rotation.z = -0.32;
+          bBox(g, 1.05, 1.0, 0.1, w / 2 + 1.75, h * 0.36, 0.4 + d * 0.36 + 0.04,
+            variant === 1 ? litM : winM);
+          g.userData.wing = wing;
+        }
+        var chim = null;
+        if (variant !== 2) {
+          chim = bBox(g, 0.9, 1.9, 0.9, w * 0.24, h + h * 0.38, 0, bMat(0x6b5a4a, 1));
+          bBox(g, 1.1, 0.22, 1.1, w * 0.24, h + h * 0.38 + 1.0, 0, bMat(0x55483c, 1));
+        }
+        if (variant === 3) {                       // hedge + wood pile
+          bBox(g, w * 0.8, 0.85, 0.7, -w * 0.1, 0.42, d / 2 + 2.3, bMat(0x3d5228, 1));
+          for (var lp = 0; lp < 4; lp++)
+            bCyl(g, 0.17, 0.17, 1.7, 6, -w / 2 - 0.7, 0.2 + (lp > 1 ? 0.34 : 0),
+              -1 + (lp % 2) * 0.42, bMat(0x6a4e30, 1), Math.PI / 2);
+        }
         g.userData.roof = roof; g.userData.walls = walls; g.userData.chim = chim;
         g.userData.w = w; g.userData.h = h; g.userData.d = d;
+        g.userData.roofRest = h * 0.52;
         return g;
       }
+
+      /* ---- Target buildings: one silhouette per job ---- */
+      function buildTargetBuilding(kind) {
+        var g = new THREE.Group();
+        var conc = bMat(0x9a968c, 0.95), concD = bMat(0x7e7a6e, 0.97);
+        var dark = bMat(0x1c2126, 0.3, 0.4), steel = bMat(0x4a4f4c, 0.45, 0.7);
+        var olive = bMat(0x55603c, 0.9), wood = bMat(0x6a5136, 1);
+        var litM = new THREE.MeshStandardMaterial({
+          color: 0xffca7a, emissive: 0xff9d2e, emissiveIntensity: 0.85 });
+        g.userData.kind = kind; g.userData.extras = [];
+        if (kind === 'COMMAND') {
+          var walls = bBox(g, 11, 4.6, 8.5, 0, 2.3, 0, conc);
+          bBox(g, 4.4, 3.1, 6.2, 7.4, 1.55, 0.6, concD);            // annex
+          bBox(g, 4.8, 0.3, 6.6, 7.4, 3.25, 0.6, bMat(0x5d5a4e, 0.95));
+          var roof = new THREE.Group(); roof.position.y = 4.6; g.add(roof);
+          bBox(roof, 11.6, 0.42, 9.1, 0, 0.21, 0, concD);
+          bBox(roof, 11.6, 0.75, 0.3, 0, 0.62, 4.42, conc);
+          bBox(roof, 11.6, 0.75, 0.3, 0, 0.62, -4.42, conc);
+          bBox(roof, 0.3, 0.75, 9.1, 5.66, 0.62, 0, conc);
+          bBox(roof, 0.3, 0.75, 9.1, -5.66, 0.62, 0, conc);
+          bBox(roof, 1.9, 1.0, 1.4, -3.4, 0.92, -2.4, bMat(0xb9bcba, 0.55, 0.35)); // AC
+          bBox(roof, 1.4, 0.8, 1.1, 1.2, 0.82, 2.6, bMat(0x8d9296, 0.6, 0.4));
+          bCyl(roof, 0.05, 0.08, 6.4, 6, 4.1, 3.6, -2.8, steel);     // whip mast
+          bBox(roof, 1.5, 0.09, 0.09, 4.1, 5.6, -2.8, steel);
+          bBox(roof, 1.0, 0.09, 0.09, 4.1, 6.5, -2.8, steel);
+          makeFlag(roof, g, -4.6, 0.42, 3.4, 0xb03a2e, 1, false);
+          [-3.6, 0, 3.6].forEach(function (wx) {                     // slit windows
+            bBox(g, 2.5, 0.72, 0.1, wx, 3.35, 4.27, concD);
+            bBox(g, 2.25, 0.5, 0.12, wx, 3.35, 4.3, dark);
+            bBox(g, 2.25, 0.5, 0.12, wx, 3.35, -4.3, dark);
+          });
+          bBox(g, 1.5, 2.9, 0.16, -3.9, 1.45, 4.28, steel);         // door
+          var board = bBox(g, 2.1, 1.45, 0.09, -1.2, 1.95, 4.3, bMat(0xd8d2bc, 0.8));
+          bBox(g, 1.7, 0.16, 0.04, -1.2, 2.35, 4.37, bMat(0x3d5a34, 0.8));
+          bBox(g, 1.15, 0.13, 0.04, -1.45, 1.95, 4.37, bMat(0x8a3324, 0.8));
+          bBox(g, 1.45, 0.13, 0.04, -1.3, 1.6, 4.37, bMat(0x33506e, 0.8));
+          g.userData.extras.push(board);
+          var bagM = bMat(0x77694c, 1);                              // sandbag wall
+          for (var row = 0; row < 2; row++) {
+            for (var bx = -5.4; bx <= 5.4; bx += 1.55) {
+              if (Math.abs(bx + 3.9) < 1.1 && row === 0) continue;   // door gap
+              bBox(g, 1.45, 0.55, 0.85, bx + (row ? 0.4 : 0), 0.3 + row * 0.55, 6.3, bagM,
+                (bx * 7 % 1) * 0.06);
+            }
+          }
+          [[-6.2, 5.2], [6.2, 5.2], [-6.2, -5.2], [6.2, -5.2]].forEach(function (pp) {
+            bCyl(g, 0.07, 0.09, 6.2, 6, pp[0], 3.1, pp[1], wood);    // camo-net poles
+          });
+          var net = bBox(g, 12.6, 0.06, 5.6, 0, 6.05, 2.6,
+            new THREE.MeshStandardMaterial({ color: 0x4c5a3a, roughness: 1,
+              transparent: true, opacity: 0.72, side: THREE.DoubleSide }));
+          net.rotation.x = 0.07;
+          var gen = bBox(g, 2.6, 1.5, 1.5, -7.3, 0.75, 1.4, olive); // generator
+          var exhaust = bCyl(g, 0.11, 0.11, 1.5, 6, -8.2, 2.1, 1.4, steel);
+          g.userData.extras.push(gen);
+          g.userData.roof = roof; g.userData.walls = walls; g.userData.chim = exhaust;
+          g.userData.h = 5.2; g.userData.w = 11; g.userData.d = 8.5; g.userData.roofRest = 1.0;
+        } else if (kind === 'AMMO') {
+          var earth = bMat(0x6e5f45, 1); earth.flatShading = true;
+          [[0, -6.4, 7.6, 2.1], [-7.2, 0, 2.1, 5.4], [7.2, 0, 2.1, 5.4],
+           [-4.6, 6.2, 3.4, 1.9], [4.6, 6.2, 3.4, 1.9]].forEach(function (bm) {
+            var mound = shadowed(new THREE.Mesh(new THREE.IcosahedronGeometry(1, 1), earth));
+            mound.scale.set(bm[2], 1.9, bm[3]);
+            mound.position.set(bm[0], 0.1, bm[1]); g.add(mound);     // blast berms
+          });
+          var walls2 = bBox(g, 10, 4.8, 8.5, 0, 2.4, 0, bMat(0x8a8578, 0.98));
+          [-4.2, -1.45, 1.45, 4.2].forEach(function (px) {           // buttresses
+            bBox(g, 0.85, 4.8, 0.85, px, 2.4, 4.55, concD);
+            bBox(g, 0.85, 4.8, 0.85, px, 2.4, -4.55, concD);
+          });
+          var roof2 = new THREE.Group(); roof2.position.y = 4.8; g.add(roof2);
+          var arch = shadowed(new THREE.Mesh(
+            new THREE.CylinderGeometry(4.45, 4.45, 10.4, 20), bMat(0x6f6a5c, 0.9)));
+          arch.rotation.z = Math.PI / 2; arch.scale.x = 0.5;         // flattened vault
+          arch.position.y = -0.1; roof2.add(arch);
+          var vent = bCyl(g, 0.34, 0.4, 1.7, 8, -2.8, 7.0, 0, steel);
+          bCyl(g, 0.34, 0.4, 1.7, 8, 2.8, 7.0, 0, steel);
+          bCyl(g, 0.55, 0.55, 0.22, 8, -2.8, 7.9, 0, concD);
+          bBox(g, 3.5, 3.5, 0.2, 0, 1.75, 4.32, bMat(0x3f4442, 0.4, 0.75)); // steel door
+          [-0.72, 0.72].forEach(function (rz) {
+            var brace = bBox(g, 4.4, 0.3, 0.08, 0, 1.75, 4.46, steel);
+            brace.rotation.z = rz;
+          });
+          for (var st = 0; st < 7; st++) {                           // warning stripes
+            bBox(g, 0.62, 0.5, 0.08, -2.1 + st * 0.7, 3.85, 4.34,
+              bMat(st % 2 ? 0x1c1c1c : 0xd8b13a, 0.7), 0, 0.5);
+          }
+          bBox(g, 1.15, 0.85, 0.08, 2.9, 2.5, 4.34, bMat(0xb03a2e, 0.7));
+          bBox(g, 0.9, 0.16, 0.04, 2.9, 2.62, 4.4, bMat(0xf2ead9, 0.7));
+          [-3.4, 3.4].forEach(function (vx) {                        // dark vents, no lit windows
+            bBox(g, 0.95, 0.6, 0.1, vx, 4.15, 4.3, dark);
+          });
+          [[-4.9, 5.6, 0], [-4.9, 5.6, 1], [-3.6, 5.7, 0], [4.7, 5.6, 0]].forEach(function (cr) {
+            var crate = bBox(g, 1.35, 0.72, 0.95, cr[0], 0.38 + cr[2] * 0.74, cr[1], olive);
+            bBox(g, 1.42, 0.12, 1.0, cr[0], 0.76 + cr[2] * 0.74, cr[1], bMat(0x44502f, 0.9));
+            g.userData.extras.push(crate);
+          });
+          [[3.5, 5.9], [3.95, 5.7], [3.72, 6.3]].forEach(function (sh) { // shells
+            bCyl(g, 0.17, 0.19, 1.15, 8, sh[0], 0.58, sh[1], bMat(0x5a613e, 0.5, 0.4));
+            bCyl(g, 0.02, 0.17, 0.42, 8, sh[0], 1.36, sh[1], bMat(0xb08d4a, 0.35, 0.8));
+          });
+          g.userData.roof = roof2; g.userData.walls = walls2; g.userData.chim = vent;
+          g.userData.h = 7.0; g.userData.w = 10; g.userData.d = 8.5; g.userData.roofRest = 1.4;
+        } else if (kind === 'COMMS') {
+          var hut = bBox(g, 6.5, 3.4, 5.5, -2.6, 1.7, 0, bMat(0xa8a294, 0.95));
+          var roof3 = new THREE.Group(); roof3.position.set(-2.6, 3.4, 0); g.add(roof3);
+          bBox(roof3, 7.0, 0.32, 6.0, 0, 0.16, 0, concD);
+          bBox(roof3, 1.5, 0.85, 1.1, -1.6, 0.75, -1.2, bMat(0xb9bcba, 0.55, 0.35));
+          bBox(g, 1.2, 2.4, 0.14, -4.4, 1.2, 2.8, steel);
+          bBox(g, 1.5, 0.95, 0.1, -1.6, 2.25, 2.79, litM);
+          bBox(g, 1.5, 0.95, 0.1, -1.6, 2.25, -2.79, dark);
+          var gen2 = bBox(g, 2.4, 1.35, 1.4, -6.9, 0.68, -1.6, olive);
+          g.userData.extras.push(gen2);
+          /* Cable spool */
+          var spool = new THREE.Group(); spool.position.set(-6.6, 0.95, 2.4); g.add(spool);
+          [-0.55, 0.55].forEach(function (sz) {
+            var disc = bCyl(spool, 0.95, 0.95, 0.16, 14, 0, 0, sz, wood, Math.PI / 2);
+            disc.castShadow = true;
+          });
+          bCyl(spool, 0.52, 0.52, 1.0, 10, 0, 0, 0, bMat(0x22242a, 0.7), Math.PI / 2);
+          /* Lattice tower */
+          var tower = new THREE.Group(); tower.position.set(4.6, 0, -0.4); g.add(tower);
+          var legM = bMat(0x5a6066, 0.45, 0.75);
+          var TH = 17, corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+          function cornerAt(c, y) {
+            var f = 1.55 + (0.45 - 1.55) * (y / TH);
+            return [c[0] * f, y, c[1] * f];
+          }
+          corners.forEach(function (c) {
+            var a = cornerAt(c, 0), b = cornerAt(c, TH);
+            beamBetween(tower, a[0], a[1], a[2], b[0], b[1], b[2], 0.11, legM);
+            bBox(tower, 0.9, 0.5, 0.9, a[0], 0.25, a[2], concD);
+          });
+          [0, 5.7, 11.3, TH].forEach(function (ry) {
+            for (var ci = 0; ci < 4; ci++) {
+              var a2 = cornerAt(corners[ci], ry), b2 = cornerAt(corners[(ci + 1) % 4], ry);
+              beamBetween(tower, a2[0], a2[1], a2[2], b2[0], b2[1], b2[2], 0.06, legM);
+            }
+          });
+          [[0, 5.7], [5.7, 11.3], [11.3, TH]].forEach(function (seg) {
+            for (var ci2 = 0; ci2 < 4; ci2++) {
+              var a3 = cornerAt(corners[ci2], seg[0]);
+              var b3 = cornerAt(corners[(ci2 + 1) % 4], seg[1]);
+              var a4 = cornerAt(corners[(ci2 + 1) % 4], seg[0]);
+              var b4 = cornerAt(corners[ci2], seg[1]);
+              beamBetween(tower, a3[0], a3[1], a3[2], b3[0], b3[1], b3[2], 0.045, legM);
+              beamBetween(tower, a4[0], a4[1], a4[2], b4[0], b4[1], b4[2], 0.045, legM);
+            }
+          });
+          bBox(tower, 1.7, 0.18, 1.7, 0, TH + 0.1, 0, steel);
+          [[-0.5, -0.5, 4.6], [0.55, 0.3, 3.6], [0.1, -0.65, 2.8]].forEach(function (wh) {
+            bCyl(tower, 0.025, 0.045, wh[2], 5, wh[0], TH + wh[2] / 2, wh[1], legM);
+          });
+          var beaconM = new THREE.MeshStandardMaterial({ color: 0x7a1610,
+            emissive: 0xff2a1a, emissiveIntensity: 1.6 });
+          var beacon = new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 8), beaconM);
+          beacon.position.set(0, TH + 1.15, 0); tower.add(beacon);
+          beaconMats.push(beaconM);
+          var dishM = bMat(0xc9ccc6, 0.5, 0.3); dishM.side = THREE.DoubleSide;
+          var dish = shadowed(new THREE.Mesh(
+            new THREE.SphereGeometry(1.75, 18, 8, 0, Math.PI * 2, 0, 0.95), dishM));
+          dish.position.set(-1.35, 12.6, 0.4);
+          dish.rotation.set(-0.55, 0, 1.15);
+          tower.add(dish);
+          beamBetween(tower, -1.35, 12.6, 0.4, -2.5, 13.5, 0.4, 0.05, legM);
+          bBox(tower, 0.34, 0.34, 0.34, -2.55, 13.55, 0.4, steel);
+          var dish2 = shadowed(new THREE.Mesh(
+            new THREE.SphereGeometry(1.05, 14, 7, 0, Math.PI * 2, 0, 0.95), dishM));
+          dish2.position.set(1.7, 3.95, 1.6); dish2.rotation.set(-0.9, 0, 0.7);
+          roof3.add(dish2);
+          var guys = new THREE.Group(); g.add(guys);
+          [[-4.5, -8], [12.5, -8], [12.5, 7.5], [-4.5, 7.5]].forEach(function (an) {
+            beamBetween(guys, 4.6, 14.2, -0.4, an[0], 0.25, an[1], 0.028, bMat(0x2c2f33, 0.6, 0.5));
+            bBox(guys, 0.8, 0.5, 0.8, an[0], 0.25, an[1], concD);
+          });
+          beamBetween(g, 0.4, 3.2, -0.4, 4.2, 5.5, -0.4, 0.05, bMat(0x22242a, 0.7)); // cable
+          g.userData.roof = roof3; g.userData.walls = hut; g.userData.chim = dish;
+          g.userData.tower = tower; g.userData.guyWires = guys;
+          g.userData.h = 3.8; g.userData.w = 9; g.userData.d = 6; g.userData.roofRest = 0.8;
+        } else { /* SUPPLY warehouse */
+          var wallM2 = bMat(0x7d8478, 0.75, 0.25);
+          var walls3 = bBox(g, 14, 5, 8.5, 0, 2.5, 0, wallM2);
+          var ribM = bMat(0x6b7266, 0.75, 0.25);
+          for (var rx = -6.3; rx <= 6.3; rx += 1.4) {
+            bBox(g, 0.22, 5, 0.1, rx, 2.5, 4.28, ribM);
+            bBox(g, 0.22, 5, 0.1, rx, 2.5, -4.28, ribM);
+          }
+          var roof4 = new THREE.Group(); roof4.position.y = 5; g.add(roof4);
+          gableRoof(roof4, 14, 8.5, 2.3, bMat(0x5d6a66, 0.6, 0.4), wallM2);
+          var vent2 = bCyl(roof4, 0.4, 0.48, 1.3, 8, 4.4, 2.5, 0, steel);
+          for (var sl = 0; sl < 6; sl++) {                            // roller door slats
+            bBox(g, 4.8, 0.58, 0.14, -2.6, 0.45 + sl * 0.62, 4.32,
+              bMat(sl % 2 ? 0x8b9296 : 0x7c838a, 0.45, 0.6));
+          }
+          bBox(g, 1.25, 2.4, 0.14, 2.8, 1.2, 4.3, steel);
+          [-5.6, 0.6, 5.4].forEach(function (wx2) {
+            bBox(g, 1.6, 0.8, 0.1, wx2, 4.15, 4.29, dark);
+          });
+          bBox(g, 7.6, 0.95, 2.3, -2.6, 0.48, 5.55, concD);          // loading platform
+          var ramp = bBox(g, 2.2, 0.22, 3.4, 2.2, 0.42, 6.2, concD);
+          ramp.rotation.x = 0.24;
+          [[-5.4, 6.9, 0], [-5.4, 6.9, 1], [-3.8, 7.0, 0], [5.6, 5.8, 0], [5.6, 5.8, 1]]
+            .forEach(function (pk) {
+              bBox(g, 1.5, 0.16, 1.3, pk[0], 0.1 + pk[2] * 1.05, pk[1], wood);
+              var crate2 = bBox(g, 1.35, 0.85, 1.15, pk[0], 0.62 + pk[2] * 1.05, pk[1],
+                pk[2] ? olive : wood);
+              g.userData.extras.push(crate2);
+            });
+          [[6.9, 4.9], [7.5, 5.6], [6.8, 5.9]].forEach(function (dr) {
+            bCyl(g, 0.42, 0.42, 1.15, 10, dr[0], 0.58, dr[1], bMat(0x4d5a3a, 0.6, 0.3));
+          });
+          /* Forklift silhouette */
+          var fk = new THREE.Group(); fk.position.set(4.6, 0, 7.6); fk.rotation.y = -0.5; g.add(fk);
+          var fkM = bMat(0xc9862a, 0.6, 0.2);
+          bBox(fk, 1.15, 0.85, 2.3, 0, 0.75, 0, fkM);
+          bBox(fk, 1.05, 0.55, 0.7, 0, 1.05, 1.15, fkM);
+          [-0.48, 0.48].forEach(function (mx) {
+            bBox(fk, 0.13, 2.9, 0.13, mx, 1.75, -1.25, steel);
+            bBox(fk, 0.16, 0.07, 1.25, mx * 0.72, 0.12, -1.95, steel);
+            bBox(fk, 0.11, 1.5, 0.11, mx, 1.95, 0.95, steel);
+          });
+          bBox(fk, 1.1, 0.14, 0.14, 0, 3.15, -1.25, steel);
+          bBox(fk, 1.15, 0.1, 2.0, 0, 2.72, -0.1, steel);
+          [[-0.58, -0.75], [0.58, -0.75], [-0.58, 0.85], [0.58, 0.85]].forEach(function (wh2) {
+            bCyl(fk, 0.36, 0.36, 0.24, 10, wh2[0], 0.36, wh2[1], bMat(0x1c1c1e, 0.9),
+              0, Math.PI / 2);
+          });
+          g.userData.extras.push(fk);
+          g.userData.roof = roof4; g.userData.walls = walls3; g.userData.chim = vent2;
+          g.userData.h = 7.3; g.userData.w = 14; g.userData.d = 8.5; g.userData.roofRest = 1.6;
+        }
+        return g;
+      }
+
       function buildVillage() {
         var map = state.map;
         var spots = [[104, -34], [152, -30], [106, -86], [158, -84], [130, -108], [82, -60], [178, -56]];
-        var wallsC = [0xb8a888, 0xa89a80, 0xc0b096, 0x9c8f78];
+        var wallsC = [0xb8a888, 0xa89a80, 0xc0b096, 0x9c8f78, 0xb59a7a, 0x9aa08c, 0xc4ac8e];
+        var roofsC = [0x6e4434, 0x59524a, 0x74553a, 0x4f5a52, 0x7a4a38, 0x63564a, 0x5a4a3e];
         spots.forEach(function (s, i) {
-          var hm = buildHouseMesh(9 + (i % 3) * 2, 5.4 + (i % 2), 8 + (i % 2) * 2, wallsC[i % 4], i % 2 ? 0x6e4434 : 0x59524a);
+          var hm = buildHouseMesh(9 + (i % 3) * 2, 5.4 + (i % 2) * 0.9, 8 + (i % 2) * 2,
+            wallsC[i % wallsC.length], roofsC[i % roofsC.length], i % 4);
           hm.position.set(s[0], terrainH(s[0], s[1]), s[1]);
           hm.rotation.y = (i * 0.7) % 1.2 - 0.6;
           worldGroup.add(hm);
@@ -1702,6 +2205,8 @@
           scene.remove(worldGroup);
         }
         clouds.length = 0;
+        windFlags = windFlags.filter(function (f) { return f.keep; });
+        beaconMats.length = 0;
         worldGroup = new THREE.Group();
         scene.add(worldGroup);
         buildTerrain();
@@ -1836,12 +2341,64 @@
         }
         homeGate.visible = false;
         g.add(homeGate);
+        /* Windsock: live wind-direction cue beside the pad */
+        var sockPole = shadowed(new THREE.Mesh(
+          new THREE.CylinderGeometry(0.06, 0.09, 5.2, 6), bMat(0x3c4042, 0.5, 0.6)));
+        sockPole.position.set(PAD.x + 7.6, 2.6, PAD.z + 3.2); g.add(sockPole);
+        var sockPivot = new THREE.Group();
+        sockPivot.position.set(PAD.x + 7.6, 5.05, PAD.z + 3.2); g.add(sockPivot);
+        var sock = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.17, 0.44, 1.9, 10, 1, true),
+          new THREE.MeshStandardMaterial({ color: 0xe07a28, roughness: 0.85,
+            side: THREE.DoubleSide }));
+        sock.rotation.z = -Math.PI / 2; sock.position.x = 0.95;
+        sock.castShadow = true; sockPivot.add(sock);
+        windFlags.push({ mesh: sockPivot, root: g, ph: 0, keep: true, sock: true });
         scene.add(g);
       })();
 
       /* ---------------- The drone (visible on pad / orbit cam) ---------------- */
       var droneGroup = new THREE.Group();
       var props = [];
+      var droneWireGroup = null, droneCopperM = null;
+      /* 3D trigger wires on the airframe, rebuilt to match the 2D
+         overlay silhouette chosen for this drone. */
+      function rebuildDroneWires() {
+        if (!droneWireGroup || !droneCopperM) return;
+        while (droneWireGroup.children.length) {
+          var old = droneWireGroup.children.pop();
+          droneWireGroup.remove(old);
+          if (old.geometry) old.geometry.dispose();
+        }
+        var style = state.wireStyle < 0 ? 0 : state.wireStyle;
+        function tube(pts, tension) {
+          var v = pts.map(function (p) { return new THREE.Vector3(p[0], p[1], p[2]); });
+          var curve = new THREE.CatmullRomCurve3(v, false, 'catmullrom', tension);
+          droneWireGroup.add(new THREE.Mesh(
+            new THREE.TubeGeometry(curve, 24, 0.0042, 5), droneCopperM));
+        }
+        var L = [-0.018, -0.105, -0.80], R = [0.018, -0.105, -0.80];
+        if (style === 0) {            // narrow V
+          tube([L, [-0.034, -0.07, -1.06], [-0.052, -0.028, -1.32]], 0.5);
+          tube([R, [0.034, -0.07, -1.06], [0.052, -0.028, -1.32]], 0.5);
+        } else if (style === 1) {     // crossing X
+          tube([L, [0.012, -0.062, -1.09], [0.135, -0.008, -1.40]], 0.1);
+          tube([R, [-0.012, -0.075, -1.09], [-0.135, -0.02, -1.36]], 0.1);
+        } else if (style === 2) {     // ring + short leads
+          tube([L, [-0.052, -0.07, -1.0], [-0.072, -0.038, -1.14]], 0.5);
+          tube([R, [0.052, -0.07, -1.0], [0.072, -0.038, -1.14]], 0.5);
+          var ring3d = new THREE.Mesh(
+            new THREE.TorusGeometry(0.088, 0.0042, 6, 36), droneCopperM);
+          ring3d.position.set(0, 0.018, -1.26); ring3d.scale.y = 0.84;
+          droneWireGroup.add(ring3d);
+        } else if (style === 3) {     // long main + short folded aux
+          tube([L, [-0.105, -0.052, -1.12], [-0.195, 0.002, -1.47]], 0.5);
+          tube([R, [0.115, -0.062, -1.03], [0.062, -0.008, -1.2]], 0.05);
+        } else {                      // angular Z kinks
+          tube([L, [-0.135, -0.072, -0.99], [-0.04, -0.03, -1.17], [-0.155, 0.012, -1.42]], 0);
+          tube([R, [0.135, -0.06, -1.03], [0.045, -0.018, -1.2], [0.15, 0.02, -1.38]], 0);
+        }
+      }
       (function buildDrone() {
         var frameM = new THREE.MeshStandardMaterial({ color: 0x24262a, roughness: 0.5, metalness: 0.5 });
         var armG = new THREE.BoxGeometry(0.09, 0.06, 1.15);
@@ -1895,16 +2452,10 @@
             new THREE.MeshStandardMaterial({ color: 0x17181a, roughness: 0.6 }));
           tie.position.set(0, -0.11, tz); whGroup.add(tie);
         });
-        var copperM = new THREE.MeshStandardMaterial({ color: 0xb87333, roughness: 0.32, metalness: 0.9 });
-        [-1, 1].forEach(function (sd) {                               // whisker trigger wires
-          var pts = [new THREE.Vector3(sd * 0.018, -0.105, -0.79),
-                     new THREE.Vector3(sd * 0.07, -0.085, -1.02),
-                     new THREE.Vector3(sd * 0.135, -0.045, -1.24),
-                     new THREE.Vector3(sd * (sd < 0 ? 0.185 : 0.165), -0.01, -1.42)];
-          var wire = new THREE.Mesh(
-            new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 20, 0.0042, 5), copperM);
-          whGroup.add(wire);
-        });
+        droneCopperM = new THREE.MeshStandardMaterial({ color: 0xb87333, roughness: 0.32, metalness: 0.9 });
+        droneWireGroup = new THREE.Group();
+        whGroup.add(droneWireGroup);
+        rebuildDroneWires();
         [[0x7a2020, 0.03], [0x1c1c1e, -0.03]].forEach(function (ld) { // detonator leads to the frame
           var pts2 = [new THREE.Vector3(ld[1], -0.09, 0.02),
                       new THREE.Vector3(ld[1] * 2.2, -0.02, 0.1),
@@ -2704,8 +3255,12 @@
         usedSpots.push([fx, fz]);
         return { x: fx, z: fz };
       }
+      var reinforcementSpawned = false;
       function spawnTargets() {
         clearBattlefieldFx();
+        reinforcementSpawned = false;
+        windFlags = windFlags.filter(function (f) { return f.keep; });
+        beaconMats.length = 0;
         targets.forEach(function (t) { scene.remove(t.mesh); });
         targets.length = 0; usedSpots = [];
         state.kills = 0; state.victory = false;
@@ -2733,10 +3288,13 @@
                        : map === 'COAST' ? [[96, 8], [196, -118], [64, 152]]
                        :                   [[96, 8], [150, -118], [-118, 64]];
         var houseNames = ['指揮所建築', '彈藥庫房', '通訊站建築', '補給倉庫'];
+        var houseKinds = ['COMMAND', 'AMMO', 'COMMS', 'SUPPLY'];
+        var houseRadii = [7.5, 7.5, 7.8, 8.2];
         for (i = 0; i < comp.house; i++) {
-          var hm = buildHouseMesh(10, 6.4, 9, 0xa79b7e, 0x5f4a3a);
+          var hm = buildTargetBuilding(houseKinds[i]);
           usedSpots.push(houseSpots[i]);
-          registerTarget(hm, houseSpots[i][0], houseSpots[i][1], 'HOUSE', houseNames[i], 7.5, 0, (i * 0.9) % 1.4 - 0.7);
+          registerTarget(hm, houseSpots[i][0], houseSpots[i][1], 'HOUSE', houseNames[i],
+            houseRadii[i], 0, (i * 0.9) % 1.4 - 0.7);
         }
         for (i = 0; i < comp.arty; i++) {
           s = fixedSpot(52, map === 'MOUNTAIN' ? 'SLOPE' : map === 'COAST' ? 'INLAND' : 'ANY');
@@ -2789,6 +3347,43 @@
            in distance order, so a hit can chain into the next gun. */
         spawnBarrels();
         state.totalTargets = targets.length;
+      }
+      /* Enemy reinforcement convoy: triggered once when the command
+         post is destroyed. 1 tank + 2 APCs drive in along the road
+         toward the command post; they count as P3 targets, so the
+         total grows and victory waits for them too. */
+      function spawnReinforcements() {
+        if (reinforcementSpawned) return;
+        reinforcementSpawned = true;
+        var cmd = null;
+        targets.forEach(function (t) { if (t.label === '指揮所建築') cmd = t; });
+        var cx = cmd ? cmd.pos.x : 96, cz = cmd ? cmd.pos.z : 8;
+        var route = state.map === 'MOUNTAIN'
+          ? [[0, -330], [0, -210], [0, -90], [18, -20], [55, 2], [cx - 14, cz + 4]]
+          : [[335, 0], [240, 0], [165, 2], [cx + 26, cz + 6], [cx + 15, cz + 10]];
+        var defs = [
+          { build: function () { return buildTank('增援坦克'); }, type: 'TANK',
+            label: '增援坦克', radius: 5.2, back: 0 },
+          { build: function () { return buildAPC('增援裝甲車'); }, type: 'APC',
+            label: '增援裝甲車', radius: 4.6, back: 20 },
+          { build: function () { return buildAPC('增援裝甲車'); }, type: 'APC',
+            label: '增援裝甲車', radius: 4.6, back: 40 }
+        ];
+        defs.forEach(function (df) {
+          var sx = route[0][0], sz = route[0][1];
+          var dx = route[1][0] - sx, dz = route[1][1] - sz;
+          var dl = Math.hypot(dx, dz) || 1;
+          sx -= dx / dl * df.back; sz -= dz / dl * df.back;
+          var t = registerTarget(df.build(), sx, sz, df.type, df.label,
+            df.radius, 7.6, Math.atan2(dx, dz));
+          t.waypoints = route.slice(1);
+          t.wpIndex = 0;
+          t.convoy = true;
+        });
+        state.totalTargets += defs.length;
+        state.victory = false;
+        flashFeed('⚠ 敵增援車隊接近 — 坦克＋裝甲車沿道路往指揮所增援');
+        updateScoreBadges();
       }
 
       /* ---------------- Effects: explosions, fire, smoke, wreckage ----------------
@@ -3143,7 +3738,11 @@
         });
       }
       /* ---- sustained wreck fires ---- */
-      var fires = [], pendingBooms = [];
+      var fires = [], pendingBooms = [], smolder = [];
+      function addSmolder(x, y, z) {
+        if (smolder.length >= 14) smolder.shift();
+        smolder.push({ x: x, y: y, z: z, acc: 0, seed: Math.random() * 10 });
+      }
       function igniteFire(x, y, z, r, power, dur, darkSmoke) {
         if (fires.length >= 16) fires.shift();
         fires.push({ x: x, y: y, z: z, r: r, power: power, age: 0, dur: dur,
@@ -3397,8 +3996,8 @@
           crater.position.set(pos.x, groundY + 0.13, pos.z);
           crater.renderOrder = 3;
           scene.add(crater); scorchMarks.push(crater);
-          if (scorchMarks.length > 44) {
-            var oldS = scorchMarks.splice(0, scorchMarks.length - 44);
+          if (scorchMarks.length > 64) {
+            var oldS = scorchMarks.splice(0, scorchMarks.length - 64);
             oldS.forEach(function (m) { scene.remove(m); });
           }
           for (i = 0; i < 9; i++) {
@@ -3606,9 +4205,21 @@
         t.destroyed = true; t.speed = 0;
         state.kills++;
         state.lastKillName = t.label;
+        stats.totalKills++; saveStats(); recordBest();
+        unlockAch('first');
+        if (state.chain >= 3) unlockAch('chain3');
+        if (state.chain >= 5) unlockAch('chain5');
+        if (state.kills === 1 && t.prio === 1) unlockAch('p1first');
+        if (t.label === '通訊站建築') unlockAch('comms');
+        if (t.label === '彈藥庫房') unlockAch('ammo');
+        if (drone.pos.y - terrainH(drone.pos.x, drone.pos.z) < 8) unlockAch('lowkill');
+        if (t.type !== 'INF') addSmolder(t.pos.x, t.mesh.position.y + 1.1, t.pos.z);
+        if (t.label === '指揮所建築') spawnReinforcements();
         // Mission-complete flag: this was never set anywhere, so the
         // 任務完成 banner could never appear in either mission.
-        if (state.totalTargets > 0 && state.kills >= state.totalTargets) state.victory = true;
+        if (state.totalTargets > 0 && state.kills >= state.totalTargets) {
+          state.victory = true; unlockAch('victory');
+        }
         spawnExplosion(t.pos, true, t.type);
         /* Charred but still readable: at 0.22 the flying turret was a
            black silhouette lost inside the smoke, which is why the
@@ -3726,7 +4337,8 @@
           if (roof) {
             /* Roof lifts, breaks, and caves into the walls */
             tossPart(roof, sx * (1 + Math.random() * 1.8), 3.6 + Math.random() * 1.6,
-              sz * (1 + Math.random() * 1.8), hh * 0.52,
+              sz * (1 + Math.random() * 1.8),
+              t.mesh.userData.roofRest != null ? t.mesh.userData.roofRest : hh * 0.52,
               { x: (Math.random() - 0.5) * 0.55, y: t.heading + (Math.random() - 0.5) * 0.5,
                 z: 0.34 + Math.random() * 0.3 }, 3.2);
           }
@@ -3734,6 +4346,21 @@
             tossPart(chim, sx * 2.4, 2.6, sz * 2.4, 0.45,
               { x: 0, y: Math.random() * 6.283, z: Math.PI / 2 }, 1.2);
           }
+          /* Comms tower topples whole; guy wires drop with it */
+          if (t.mesh.userData.tower) {
+            if (t.mesh.userData.guyWires) t.mesh.userData.guyWires.visible = false;
+            tossPart(t.mesh.userData.tower, sx * 1.6, 1.1, sz * 1.6, 0.35,
+              { x: 1.32, y: t.heading, z: 0.18 }, 2.6, { spin: 0.32 });
+          }
+          (t.mesh.userData.extras || []).forEach(function (ex) {
+            if (ex.parent) tossPart(ex, sx * (2.5 + Math.random() * 3),
+              3 + Math.random() * 2.5, sz * (2.5 + Math.random() * 3), 0.5,
+              { x: Math.random() * 2, y: Math.random() * 6.283, z: Math.random() * 2 }, 1.1);
+          });
+          /* Collapsed posture: the shell slumps and stays slumped */
+          t.mesh.rotation.z += (Math.random() < 0.5 ? -1 : 1) * (0.035 + Math.random() * 0.045);
+          t.mesh.rotation.x += (Math.random() - 0.5) * 0.06;
+          t.mesh.position.y -= 0.28;
           /* Rubble spilled around the walls */
           for (i = 0; i < 13; i++) {
             var ra = Math.random() * 6.283, rr3 = 4.6 + Math.random() * 3.6;
@@ -4003,7 +4630,7 @@
          (The old smoke emitters were never cleared at all, so old
          wrecks kept smoking at empty spots after a reset.) */
       function clearBattlefieldFx() {
-        fires.length = 0; pendingBooms.length = 0; rockers.length = 0;
+        fires.length = 0; pendingBooms.length = 0; rockers.length = 0; smolder.length = 0;
         pendingBarrels.length = 0;
         barrels.forEach(function (b) { scene.remove(b.mesh); });
         barrels.length = 0;
@@ -4336,6 +4963,20 @@
             playPop(0.22 + Math.random() * 0.3, fire);
           }
         }
+        /* Thin residual smoke over burnt-out wrecks (capped list,
+           low rate — war traces you can read on the next sortie
+           without hiding the wires). */
+        for (i = 0; i < smolder.length; i++) {
+          var sm = smolder[i];
+          sm.acc += 1.5 * FXQ * dt;
+          while (sm.acc >= 1) {
+            sm.acc -= 1;
+            emit(smokeSys, sm.x + (Math.random() - 0.5) * 1.6, sm.y,
+              sm.z + (Math.random() - 0.5) * 1.6,
+              windVec.x * 0.14, 1.15 + Math.random() * 0.6, windVec.z * 0.14,
+              4.2 + Math.random() * 2, 1.05, 1.55, PAL.smokeMid, 0.2, 0.3, 0.9, 0.2, 2);
+          }
+        }
         /* Flickering fire lights follow the strongest nearby fires */
         var sorted = fires.slice().sort(function (a, b) {
           var da = Math.hypot(camera.position.x - a.x, camera.position.z - a.z);
@@ -4357,7 +4998,14 @@
               { color: 0x9a8a68, size: 1.6, life: 1.1, opacity: 0.3, vel: new THREE.Vector3((Math.random() - 0.5) * 3, 0.7, (Math.random() - 0.5) * 3), grow: 3.2 });
           }
         }
-        clouds.forEach(function (c) { c.position.x += c.userData.drift * dt; if (c.position.x > 1300) c.position.x = -1300; });
+        clouds.forEach(function (c) {
+          c.position.x += (windVec.x * 1.6 + c.userData.drift) * dt;
+          c.position.z += windVec.z * 1.6 * dt;
+          if (c.position.x > 1300) c.position.x = -1300;
+          if (c.position.x < -1300) c.position.x = 1300;
+          if (c.position.z > 1300) c.position.z = -1300;
+          if (c.position.z < -1300) c.position.z = 1300;
+        });
       }
 
       /* Enemy tracer fire */
@@ -4386,6 +5034,140 @@
          their fire gets faster and straighter (stepPhysics). Skimming
          low, or putting a ridge between you and the gun, bleeds the
          alert back down. Killing the P1 guns removes the rings. */
+      /* ---------------- Wind, jamming, ambient life ---------------- */
+      function updateWind(dt, tNow) {
+        windT += dt;
+        var lvl = state.windLevel === 0 ? 0 : state.windLevel === 1 ? 0.55 : 1;
+        if (REDUCED) lvl *= 0.45;
+        var mapK = state.map === 'MOUNTAIN' ? 1.35 : state.map === 'COAST' ? 1.25 : 1;
+        var dirA = 0.7 + Math.sin(windT * 0.021) * 0.55 + Math.sin(windT * 0.007 + 2) * 0.3;
+        var gust = THREE.MathUtils.clamp(
+          0.62 + 0.34 * Math.sin(windT * 0.37) + 0.2 * Math.sin(windT * 0.91 + 1.7)
+          + 0.12 * Math.sin(windT * 2.3), 0.12, 1.25);
+        var spd = (2.1 + 3.3 * gust) * mapK * lvl;
+        windVec.set(Math.cos(dirA) * spd, 0, Math.sin(dirA) * spd);
+        state.windSpeed = spd;
+        state.windGust = gust;
+      }
+      /* EW bubble around the living comms station */
+      function updateJamming(dt) {
+        var target = 0;
+        if (state.jammingOn && state.inField && !state.onPad && !state.detonated) {
+          for (var i = 0; i < targets.length; i++) {
+            var t = targets[i];
+            if (t.destroyed || t.label !== '通訊站建築') continue;
+            var d = Math.hypot(drone.pos.x - t.pos.x, drone.pos.z - t.pos.z);
+            if (d < 155) target = Math.max(target, 1 - d / 155);
+          }
+        }
+        state.jam += (target - state.jam) * Math.min(1, dt * 2.2);
+        if (state.jam < 0.005) state.jam = 0;
+      }
+      var _grassDummy = new THREE.Object3D();
+      function updateAmbient(dt, tNow) {
+        /* Flags + windsock swing to the wind */
+        var wantYaw = Math.atan2(-windVec.z, windVec.x);
+        windFlags.forEach(function (f) {
+          var local = wantYaw - (f.root ? f.root.rotation.y : 0);
+          var flut = REDUCED ? 0.04 : 0.1 + Math.min(0.22, state.windSpeed * 0.035);
+          f.mesh.rotation.y = local + Math.sin(tNow * 3.1 + f.ph) * flut;
+          f.mesh.rotation.z = f.sock
+            ? -0.62 + Math.min(0.55, state.windSpeed * 0.11) + Math.sin(tNow * 4.3) * 0.05
+            : -0.16 + Math.min(0.14, state.windSpeed * 0.025)
+              + Math.sin(tNow * 5.2 + f.ph * 2) * 0.07;
+        });
+        /* Comms beacon blink */
+        var blink = REDUCED ? 0.9 : (Math.sin(tNow * 2.6) > 0.45 ? 2.4 : 0.12);
+        beaconMats.forEach(function (m) { m.emissiveIntensity = blink; });
+        /* Cloud shadows drift with the wind, conforming to terrain */
+        cloudShadows.forEach(function (cs) {
+          cs.position.x += (windVec.x * 1.5 + 1.2) * dt;
+          cs.position.z += windVec.z * 1.5 * dt;
+          if (cs.position.x > 560) cs.position.x = -560;
+          if (cs.position.x < -560) cs.position.x = 560;
+          if (cs.position.z > 560) cs.position.z = -560;
+          if (cs.position.z < -560) cs.position.z = 560;
+          var pos = cs.geometry.attributes.position, base = cs.userData.base;
+          for (var vi = 0; vi < pos.count; vi++) {
+            var wx = cs.position.x + base[vi * 3], wz = cs.position.z + base[vi * 3 + 2];
+            var gy = terrainH(wx, wz);
+            if (state.map === 'COAST' && wx < -92) gy = Math.max(gy, -0.55);
+            pos.setY(vi, gy + 0.4);
+          }
+          pos.needsUpdate = true;
+        });
+        /* Grass sway: travelling wave along the wind */
+        if (grassMesh && grassData.length) {
+          var swayAmp = REDUCED ? 0.03 : 0.06 + Math.min(0.2, state.windSpeed * 0.032);
+          for (var gi = 0; gi < grassData.length; gi++) {
+            var gd = grassData[gi];
+            var wave = Math.sin(tNow * 2.4 + gd.x * 0.045 + gd.z * 0.03 + gd.ph);
+            _grassDummy.position.set(gd.x, gd.y, gd.z);
+            _grassDummy.rotation.set(wave * swayAmp * 0.7, gd.ry, wave * swayAmp);
+            _grassDummy.scale.setScalar(gd.s);
+            _grassDummy.updateMatrix();
+            grassMesh.setMatrixAt(gi, _grassDummy.matrix);
+          }
+          grassMesh.instanceMatrix.needsUpdate = true;
+        }
+        /* Bird flock: lazy orbit, scatter when the drone barges in */
+        birds.forEach(function (b) {
+          b.ang += dt * b.angSpd * (b.flee.lengthSq() > 4 ? 1.7 : 1);
+          var ox = birdCenter.x + Math.cos(b.ang) * b.rad;
+          var oz = birdCenter.z + Math.sin(b.ang) * b.rad;
+          var oy = birdCenter.y + Math.sin(tNow * 0.7 + b.ph) * 2.4 + b.hOff;
+          if (state.inField && !state.onPad && !state.detonated) {
+            var dx = ox + b.flee.x - drone.pos.x;
+            var dy = oy + b.flee.y - drone.pos.y;
+            var dz = oz + b.flee.z - drone.pos.z;
+            var dd = Math.hypot(dx, dy, dz);
+            if (dd < 58 && dd > 0.01) {
+              var push = (1 - dd / 58) * 30 * dt;
+              b.flee.x += dx / dd * push;
+              b.flee.y += Math.abs(dy / dd) * push * 0.7 + push * 0.35;
+              b.flee.z += dz / dd * push;
+              if (b.flee.length() > 65) b.flee.setLength(65);
+            }
+          }
+          b.flee.multiplyScalar(Math.exp(-dt * 0.22));
+          var px = ox + b.flee.x, py = oy + b.flee.y, pz = oz + b.flee.z;
+          var nx = birdCenter.x + Math.cos(b.ang + 0.06) * b.rad + b.flee.x;
+          var nz = birdCenter.z + Math.sin(b.ang + 0.06) * b.rad + b.flee.z;
+          b.grp.position.set(px, py, pz);
+          b.grp.lookAt(nx, py, nz);
+          var flap = Math.sin(tNow * (b.flee.lengthSq() > 4 ? 15 : 9.5) + b.ph * 3)
+            * (REDUCED ? 0.25 : 0.72);
+          b.wingL.rotation.z = flap;
+          b.wingR.rotation.z = -flap;
+        });
+      }
+      /* Low-poly flock, built once (12 birds, two triangle wings) */
+      (function buildBirds() {
+        var bodyM = new THREE.MeshStandardMaterial({ color: 0x2e3338, roughness: 0.9 });
+        var wingM = new THREE.MeshStandardMaterial({ color: 0x3d454e, roughness: 0.9,
+          side: THREE.DoubleSide });
+        for (var i = 0; i < 12; i++) {
+          var grp = new THREE.Group();
+          var body = new THREE.Mesh(new THREE.ConeGeometry(0.22, 1.5, 6), bodyM);
+          body.rotation.x = Math.PI / 2; grp.add(body);
+          function wing(sd) {
+            var pivot = new THREE.Group();
+            var wgeo = new THREE.BufferGeometry();
+            wgeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([
+              0, 0, 0.42, sd * 1.55, 0, -0.28, 0, 0, -0.5]), 3));
+            wgeo.computeVertexNormals();
+            pivot.add(new THREE.Mesh(wgeo, wingM));
+            grp.add(pivot);
+            return pivot;
+          }
+          scene.add(grp);
+          birds.push({ grp: grp, wingL: wing(-1), wingR: wing(1),
+            ang: (i / 12) * Math.PI * 2, rad: 24 + (i % 4) * 6.5,
+            angSpd: 0.1 + (i % 3) * 0.016, hOff: (i % 5) * 1.7 - 3,
+            ph: i * 1.37, flee: new THREE.Vector3() });
+        }
+      })();
+
       function updateAlert(dt) {
         var target = 0, label = '';
         if (state.inField && !state.onPad && !state.detonated) {
@@ -4425,6 +5207,9 @@
       function droneForward() { return _v.set(0, 0, -1).applyQuaternion(drone.quat); }
       function droneUp() { return _v2.set(0, 1, 0).applyQuaternion(drone.quat); }
       function respawnDrone() {
+        pickWireStyle();
+        if (state.inField) { stats.sorties++; saveStats(); }
+        camLagInit = false;
         drone.pos.copy(PAD).add(new THREE.Vector3(0, 0.55, 0));
         drone.vel.set(0, 0, 0);
         drone.quat.identity(); // face -Z: from the pad at z=235 straight into the battlefield
@@ -4577,6 +5362,32 @@
           var dragK = Math.exp(-0.32 * sdt);
           drone.vel.x *= dragK; drone.vel.z *= dragK;
           drone.vel.y *= Math.exp(-0.12 * sdt);
+          /* Wind: smooth gusts push toward the wind vector (drag
+             equilibrium = wind speed), stronger with altitude
+             (shear) and map exposure, sheltered low. Terrain
+             turbulence near ridges / the coast cliff adds a slow
+             sinusoidal bob — never random jitter. */
+          if (!state.onPad && state.windLevel > 0) {
+            var aglW = drone.pos.y - terrainH(drone.pos.x, drone.pos.z);
+            var shelter = 0.3 + 0.7 * THREE.MathUtils.clamp(aglW / 45, 0, 1);
+            var shear = 1 + THREE.MathUtils.clamp(aglW / 130, 0, 1) * 0.55;
+            drone.vel.x += windVec.x * shear * 0.3 * shelter * sdt;
+            drone.vel.z += windVec.z * shear * 0.3 * shelter * sdt;
+            var relief = Math.min(1, (Math.abs(terrainH(drone.pos.x + 20, drone.pos.z)
+              - terrainH(drone.pos.x - 20, drone.pos.z))
+              + Math.abs(terrainH(drone.pos.x, drone.pos.z + 20)
+              - terrainH(drone.pos.x, drone.pos.z - 20))) / 26);
+            var cliff = (state.map === 'COAST' && drone.pos.x > -100 && drone.pos.x < -48)
+              ? 0.55 : 0;
+            var wall = (state.map === 'MOUNTAIN' && Math.abs(drone.pos.x) > 68) ? 0.5 : 0;
+            var turbAmp = Math.min(1.55, 0.22 + relief * 1.05 + cliff + wall)
+              * (state.windLevel === 1 ? 0.55 : 1) * (REDUCED ? 0.45 : 1)
+              * (0.35 + 0.65 * THREE.MathUtils.clamp(aglW / 30, 0, 1));
+            var tW = windT + drone.pos.x * 0.012 + drone.pos.z * 0.009;
+            drone.vel.y += Math.sin(tW * 2.6) * turbAmp * sdt;
+            drone.vel.x += Math.sin(tW * 1.9 + 1.3) * turbAmp * 0.55 * sdt;
+            drone.vel.z += Math.cos(tW * 1.6 + 0.6) * turbAmp * 0.55 * sdt;
+          }
           drone.pos.addScaledVector(drone.vel, sdt);
           // --- ground ---
           var gY = terrainH(drone.pos.x, drone.pos.z);
@@ -4834,12 +5645,23 @@
             var sol = t.mesh.userData.soldiers || [];
             sol.forEach(function (s, i) { s.position.y = Math.abs(Math.sin(tNow * 5.4 + i * 1.7 + t.phase)) * 0.07; });
           } else {
+            if (t.waypoints && t.wpIndex < t.waypoints.length) {
+              var wp = t.waypoints[t.wpIndex];
+              var wdx = wp[0] - t.mesh.position.x, wdz = wp[1] - t.mesh.position.z;
+              if (Math.hypot(wdx, wdz) < 11) t.wpIndex++;
+              else {
+                var wantH = Math.atan2(wdx, wdz);
+                var dh = ((wantH - t.heading + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+                t.heading += THREE.MathUtils.clamp(dh, -dt * 0.55, dt * 0.55);
+              }
+              if (t.wpIndex >= t.waypoints.length) t.speed = 0;   // parked at the objective
+            }
             t.mesh.position.x += Math.sin(t.heading) * t.speed * dt;
             t.mesh.position.z += Math.cos(t.heading) * t.speed * dt;
             var mx = t.mesh.position.x, mz = t.mesh.position.z;
-            if (Math.abs(mx) > 330 || Math.abs(mz) > 330 || Math.abs(mz - RIVER_Z) < 16 || Math.hypot(mx - 128, mz + 58) < 40 ||
+            if (!t.waypoints && (Math.abs(mx) > 330 || Math.abs(mz) > 330 || Math.abs(mz - RIVER_Z) < 16 || Math.hypot(mx - 128, mz + 58) < 40 ||
                 (state.map === 'COAST' && mx < -76) ||
-                (state.map === 'MOUNTAIN' && Math.abs(mx) > 145)) {
+                (state.map === 'MOUNTAIN' && Math.abs(mx) > 145))) {
               t.heading += dt * 1.1;
             }
             t.mesh.rotation.y = t.heading;
@@ -4909,11 +5731,25 @@
         return state.mission === 'BOMBER' ? '● REC · HD LINK 1080p // CCIP 就緒' : '● REC · VTX 5.8G // 類比圖傳連線中';
       }
       function updateScoreBadges() {
+        var best = bestFor();
         $('menuScore').textContent = '目前戰果：' + state.kills + ' / ' + state.totalTargets +
-          ' 擊毀 · ' + state.score + '分';
+          ' 擊毀 · ' + state.score + '分' +
+          (best.score > 0 ? ' · 本圖最佳 ' + best.score + '分／連鎖×' + best.chain : '');
         $('osdKills').textContent = '擊毀 ' + state.kills + ' / ' + state.totalTargets +
           ' · ' + state.score + '分' +
           (state.mission === 'BOMBER' ? ' · 彈藥 ' + state.bombs + '/' + state.maxBombs : '');
+        var sl = document.getElementById('statsLine');
+        if (sl) sl.textContent = '戰績統計：總擊毀 ' + stats.totalKills +
+          ' · 最佳分數 ' + stats.bestScore + ' · 最高連鎖 ×' + stats.bestChain +
+          ' · 出擊 ' + stats.sorties + ' 次 · 成就 ' + achCount() + ' / ' + ACH_DEFS.length;
+        var ab = document.getElementById('btnAch');
+        if (ab) ab.textContent = '🏅 成就（' + achCount() + ' / ' + ACH_DEFS.length + '）點開清單';
+        var al = document.getElementById('achList');
+        if (al) al.innerHTML = ACH_DEFS.map(function (d) {
+          return stats.ach[d[0]]
+            ? '<div class="got">✓ ' + d[1] + ' — ' + d[2] + '</div>'
+            : '<div class="miss">○ ' + d[1] + ' — ' + d[2] + '</div>';
+        }).join('');
       }
       function hideBanner() {
         state.bannerVisible = false;
@@ -4941,6 +5777,9 @@
           }
           btn.textContent = '新機再戰 ▶';
         }
+        var bb = bestFor();
+        if (bb.score > 0) text.textContent += '\n最佳紀錄（本圖／本模式）：' + bb.score +
+          '分 · 最高連鎖 ×' + bb.chain;
         bannerModal.classList.remove('hidden');
       }
       /* Clean success feed, synced every frame: while the kill orbit,
@@ -5705,8 +6544,7 @@
       function cfgTitle(i) { return cfgs[i].querySelector('.cfg-title span'); }
       function cyclePayloadView() {
         state.payloadView = state.payloadView === 'FULL' ? 'WIRES' : state.payloadView === 'WIRES' ? 'CLEAN' : 'FULL';
-        $('payloadViewTxt').textContent =
-          state.payloadView === 'FULL' ? 'PG-7V 彈頭 + 觸發銅線' : state.payloadView === 'WIRES' ? '僅觸發銅線（淨空彈頭）' : '全淨空畫面（無彈頭）';
+        updatePayloadLabel();
       }
       function applyMissionUI() {
         var K = state.mission === 'KAMIKAZE';
@@ -5718,8 +6556,7 @@
         if (!K) $('payloadDesc').textContent = '4 顆榴彈投完後，依雷達 H 與畫面 HOME 標記返航，在空中直接穿過 HOME 上空的綠色光環，就會自動補滿彈藥、更換電池並修復機體，不用落地（也可提前返航補給，或緩降落在起降台由地勤整備）。';
         if (K) {
           cfgTitle(2).textContent = '3. 機頭彈頭與引爆銅線';
-          $('payloadViewTxt').textContent =
-            state.payloadView === 'FULL' ? 'PG-7V 彈頭 + 觸發銅線' : state.payloadView === 'WIRES' ? '僅觸發銅線（淨空彈頭）' : '全淨空畫面（無彈頭）';
+          updatePayloadLabel();
           cfgTitle(4).textContent = '5. 類比圖傳色彩與音效';
           $('btnColorMode').style.display = '';
           $('btnColorMode').textContent = state.colorMode === 'COLOR' ? '色彩：彩色類比' : '色彩：黑白夜視';
@@ -5819,6 +6656,35 @@
         $('btnColorMode').textContent = state.colorMode === 'COLOR' ? '色彩：彩色類比' : '色彩：黑白夜視';
         $('btnColorMode').classList.toggle('on', state.colorMode === 'COLOR');
       });
+      function paintSettingsUI() {
+        var lvlTxt = ['關', '輕', '標準'];
+        $('btnSetWind').textContent = '風力：' + lvlTxt[state.windLevel];
+        $('btnSetWind').classList.toggle('on', state.windLevel > 0);
+        $('btnSetCam').textContent = '慣性鏡頭：' + lvlTxt[state.camInertia];
+        $('btnSetCam').classList.toggle('on', state.camInertia > 0);
+        $('btnSetJam').textContent = '電磁干擾：' + (state.jammingOn ? '開' : '關');
+        $('btnSetJam').classList.toggle('on', state.jammingOn);
+        $('btnSetHud').textContent = 'HUD 字體：' + (state.hudLarge ? '大' : '標準');
+        $('btnSetHud').classList.toggle('on', state.hudLarge);
+        osdLayer.classList.toggle('hud-large', state.hudLarge);
+      }
+      $('btnSetWind').addEventListener('click', function () {
+        state.windLevel = (state.windLevel + 1) % 3; savePrefs(); paintSettingsUI();
+      });
+      $('btnSetCam').addEventListener('click', function () {
+        state.camInertia = (state.camInertia + 1) % 3; camLagInit = false;
+        savePrefs(); paintSettingsUI();
+      });
+      $('btnSetJam').addEventListener('click', function () {
+        state.jammingOn = !state.jammingOn; savePrefs(); paintSettingsUI();
+      });
+      $('btnSetHud').addEventListener('click', function () {
+        state.hudLarge = !state.hudLarge; savePrefs(); paintSettingsUI();
+      });
+      $('btnAch').addEventListener('click', function () {
+        $('achList').classList.toggle('hidden');
+      });
+      paintSettingsUI();
       $('btnSound').addEventListener('click', function () {
         state.sound = !state.sound;
         $('btnSound').textContent = state.sound ? '音效：開啟' : '音效：關閉';
@@ -6066,7 +6932,11 @@
           : pt.tier === 1 ? '#fca5a5' : pt.tier === 2 ? '#fcd34d' : '#6ee7a0';
         /* Alert readout, one small line under the priority target */
         var alertEl = $('osdAlert');
-        if (state.alert > 0.04 && !state.onPad && !state.detonated) {
+        if (state.jam > 0.08 && !state.onPad && !state.detonated) {
+          alertEl.textContent = '⚠ 電磁干擾 ' + Math.round(state.jam * 100) + '% · 通訊站周邊圖傳受擾';
+          alertEl.style.color = '#f0abfc';
+          alertEl.style.opacity = String(0.6 + state.jam * 0.4);
+        } else if (state.alert > 0.04 && !state.onPad && !state.detonated) {
           alertEl.textContent = '⚠ 警戒 ' + Math.round(state.alert * 100) + '% · 降高度避開追蹤';
           alertEl.style.color = '#fbbf24';
           alertEl.style.opacity = String(0.55 + state.alert * 0.45);
@@ -6089,7 +6959,10 @@
         $('osdHome').style.color = (needResupply || state.rearming) ? '#6ee7a0' : '';
         $('osdHome').style.fontWeight = (needResupply || state.rearming) ? 'bold' : '';
         var mm = fmt(state.flightTime / 60, 2), ss = fmt(state.flightTime % 60, 2);
-        $('osdTimerLine').textContent = mm + ':' + ss;
+        var windArrow = ['→', '↘', '↓', '↙', '←', '↖', '↑', '↗'][
+          ((Math.round(Math.atan2(windVec.z, windVec.x) / (Math.PI / 4)) % 8) + 8) % 8];
+        $('osdTimerLine').textContent = mm + ':' + ss +
+          (state.windLevel > 0 ? ' · 風' + windArrow + state.windSpeed.toFixed(1) + 'm/s' : '');
         $('osdModeLine').textContent = '[' + state.flightMode + '] ' + (state.detonated ? 'SIGNAL LOST' : 'ARMED') +
           ' // ' + (state.stickMode === 'US' ? 'MODE 2' : 'MODE 1') + ' · ' + (state.mission === 'BOMBER' ? '投彈任務' : '突防任務') +
           (state.autoHover ? ' · 自動懸停' : '') +
@@ -6137,6 +7010,10 @@
           var ang = Math.atan2(dx, -dz) - hRad;
           var rr = (dist / 340) * R;
           var x = C + Math.sin(ang) * rr, y = C - Math.cos(ang) * rr;
+          if (state.jam > 0.05) {
+            x += Math.sin(performance.now() * 0.031 + t.phase * 7) * state.jam * 4.5;
+            y += Math.cos(performance.now() * 0.027 + t.phase * 5) * state.jam * 4.5;
+          }
           g.fillStyle = t.type === 'HOUSE' ? '#fbbf24'
                       : t.type === 'ARTY' ? '#fb923c'
                       : t.type === 'BUNKER' ? '#c084fc'
@@ -6324,6 +7201,11 @@
             if (d > 520) return;
             var sp = projectToScreen(t.pos.clone().add(new THREE.Vector3(0, 2.2, 0)));
             if (!sp || sp.x < -40 || sp.x > W + 40 || sp.y < -40 || sp.y > H + 40) return;
+            if (state.jam > 0.05) {
+              if (state.jam > 0.55 && Math.sin(performance.now() * 0.0021 + t.phase * 3) > 0.93) return;
+              sp.x += Math.sin(performance.now() * 0.037 + t.phase * 9) * state.jam * 6;
+              sp.y += Math.cos(performance.now() * 0.033 + t.phase * 7) * state.jam * 6;
+            }
             /* Priority colour code, kept tiny: P1 red double-diamond,
                P2 amber, P3 quiet green; current tier pulses. */
             var isNow = t.prio === tierMark;
@@ -6420,42 +7302,93 @@
           rigCtx.lineCap = 'round'; rigCtx.lineJoin = 'round';
           /* --- whisker trigger wires (drawn first; bases tuck under
                  the fuze / tape) --- */
-          function drawWire(side, ax, ay, ex, ey, kink, phase) {
-            var pts = [], N = 8, i3, t3;
-            var cpx = ax + (ex - ax) * 0.42 + side * u * 0.012;
-            var cpy = ay + (ey - ay) * 0.55;
-            for (i3 = 0; i3 <= N; i3++) {
-              t3 = i3 / N;
-              var qx = (1 - t3) * (1 - t3) * ax + 2 * (1 - t3) * t3 * cpx + t3 * t3 * ex;
-              var qy = (1 - t3) * (1 - t3) * ay + 2 * (1 - t3) * t3 * cpy + t3 * t3 * ey;
-              var kinkK = Math.exp(-Math.pow((t3 - 0.68) / 0.13, 2)) * kink;
-              var fl = Math.sin(nowS2 * (24 + spd * 0.85) + phase + t3 * 3.1) * flutter * t3 * t3;
-              pts.push([qx + side * kinkK + fl, qy + kinkK * 0.35 + fl * 0.4]);
-            }
+          /* Five trigger-wire silhouettes (state.wireStyle, re-rolled
+             per drone). Copper three-pass stroke + airflow flutter
+             shared by all; only the geometry changes. */
+          function strokeWire(pts, phase, endDot, flutScale) {
+            var N = pts.length - 1;
             var baseW = Math.max(2.1, u * 0.0072);
             var passes = [
               { w: baseW + 1.7, col: 'rgba(28,17,8,0.55)', dx: 0.8, dy: 1.1 },
               { w: baseW, col: '#b97a3e', dx: 0, dy: 0 },
               { w: baseW * 0.38, col: 'rgba(255,214,155,0.9)', dx: -0.55, dy: -0.55 }
             ];
+            var flutPts = pts.map(function (p, pi) {
+              var t3 = N ? pi / N : 0;
+              var fl = Math.sin(nowS2 * (24 + spd * 0.85) + phase + t3 * 3.1)
+                * flutter * (flutScale == null ? 1 : flutScale) * t3 * t3;
+              return [p[0] + fl, p[1] + fl * 0.4];
+            });
             passes.forEach(function (ps) {
               rigCtx.strokeStyle = ps.col; rigCtx.lineWidth = ps.w;
               rigCtx.beginPath();
-              pts.forEach(function (p, pi) {
+              flutPts.forEach(function (p, pi) {
                 if (pi === 0) rigCtx.moveTo(p[0] + ps.dx, p[1] + ps.dy);
                 else rigCtx.lineTo(p[0] + ps.dx, p[1] + ps.dy);
               });
               rigCtx.stroke();
             });
-            rigCtx.fillStyle = 'rgba(255,226,175,0.95)';
-            rigCtx.beginPath(); rigCtx.arc(pts[N][0], pts[N][1], baseW * 0.42, 0, 6.3); rigCtx.fill();
+            if (endDot) {
+              rigCtx.fillStyle = 'rgba(255,226,175,0.95)';
+              rigCtx.beginPath();
+              rigCtx.arc(flutPts[N][0], flutPts[N][1], baseW * 0.42, 0, 6.3);
+              rigCtx.fill();
+            }
+            return flutPts;
           }
-          if (full) {
-            drawWire(-1, -halfW * 0.14, bodyH * 0.045, -splay * 1.07, -wireLen * 1.03, u * 0.016, 0);
-            drawWire(1, halfW * 0.14, bodyH * 0.045, splay * 0.93, -wireLen * 0.95, u * 0.03, 2.4);
-          } else {
-            drawWire(-1, -u * 0.033, 0, -splay * 1.07, -wireLen - H * 0.09, u * 0.016, 0);
-            drawWire(1, u * 0.033, 0, splay * 0.93, -wireLen * 0.95 - H * 0.09, u * 0.03, 2.4);
+          function polyPts(corners, per) {
+            var out = [];
+            for (var ci = 0; ci < corners.length - 1; ci++) {
+              for (var si = 0; si < per; si++) {
+                var f = si / per;
+                out.push([corners[ci][0] + (corners[ci + 1][0] - corners[ci][0]) * f,
+                          corners[ci][1] + (corners[ci + 1][1] - corners[ci][1]) * f]);
+              }
+            }
+            out.push(corners[corners.length - 1]);
+            return out;
+          }
+          var axL = full ? -halfW * 0.14 : -u * 0.033;
+          var axR = -axL;
+          var ay0 = full ? bodyH * 0.045 : 0;
+          var topY = full ? -wireLen : -wireLen - H * 0.09;
+          var style2d = state.wireStyle < 0 ? 0 : state.wireStyle;
+          if (style2d === 0) {                 /* narrow V, near-parallel */
+            strokeWire(polyPts([[axL, ay0], [-u * 0.042, topY * 0.45],
+              [-u * 0.058, topY * 0.8]], 6), 0, true);
+            strokeWire(polyPts([[axR, ay0], [u * 0.042, topY * 0.45],
+              [u * 0.058, topY * 0.76]], 6), 2.4, true);
+          } else if (style2d === 1) {          /* crossing X */
+            strokeWire(polyPts([[axL, ay0],
+              [u * 0.02, ay0 + (topY - ay0) * 0.4],
+              [u * 0.165, topY]], 7), 0, true);
+            strokeWire(polyPts([[axR, ay0],
+              [-u * 0.02, ay0 + (topY - ay0) * 0.46],
+              [-u * 0.165, topY * 0.94]], 7), 2.4, true);
+          } else if (style2d === 2) {          /* copper ring + short leads */
+            var ringFlut = Math.sin(nowS2 * (18 + spd * 0.6)) * flutter * 0.55;
+            var rcx = ringFlut, rcy = topY * 0.74 + ringFlut * 0.35;
+            var rrx = u * 0.088, rry = u * 0.074;
+            strokeWire(polyPts([[axL, ay0],
+              [rcx - rrx * 0.72, rcy + rry * 0.85 ]], 5), 0, false, 0.45);
+            strokeWire(polyPts([[axR, ay0],
+              [rcx + rrx * 0.72, rcy + rry * 0.85 ]], 5), 2.4, false, 0.45);
+            var ringPts = [];
+            for (var ri = 0; ri <= 30; ri++) {
+              var ra = (ri / 30) * Math.PI * 2;
+              ringPts.push([rcx + Math.cos(ra) * rrx, rcy + Math.sin(ra) * rry]);
+            }
+            strokeWire(ringPts, 1.2, false, 0);
+          } else if (style2d === 3) {          /* long main + short folded aux */
+            strokeWire(polyPts([[axL, ay0], [-u * 0.13, topY * 0.52],
+              [-u * 0.205, topY * 1.0]], 7), 0, true);
+            strokeWire(polyPts([[axR, ay0], [u * 0.135, topY * 0.42],
+              [u * 0.068, topY * 0.64]], 5), 2.4, true);
+          } else {                             /* angular Z kinks */
+            strokeWire(polyPts([[axL, ay0], [-u * 0.165, topY * 0.3],
+              [-u * 0.045, topY * 0.56], [-u * 0.175, topY * 0.96]], 4), 0, true);
+            strokeWire(polyPts([[axR, ay0], [u * 0.165, topY * 0.38],
+              [u * 0.05, topY * 0.62], [u * 0.17, topY * 0.9]], 4), 2.4, true);
           }
           if (full) {
             /* --- warhead body: foreshortened ogive profile --- */
@@ -6635,7 +7568,7 @@
         // Enemy alert adds on top: tracked high inside an AA/bunker
         // ring, the feed breaks up harder until you drop low.
         var intensity = 0.13 + Math.min(0.14, home / 3200) + (agl < 5 ? 0.035 : 0) +
-          state.damage * 0.00075 + state.alert * 0.17;
+          state.damage * 0.00075 + state.alert * 0.17 + state.jam * 0.16;
         // Fresh grain EVERY frame so it shimmers like live RF snow.
         var d = noiseImg.data, bwMode = state.colorMode === 'BW';
         for (var i = 0; i < d.length; i += 4) {
@@ -6653,7 +7586,7 @@
         }
         noiseOffCtx.putImageData(noiseImg, 0, 0);
         noiseCtx.clearRect(0, 0, noiseCanvas.width, noiseCanvas.height);
-        noiseCtx.globalAlpha = Math.min(0.31 + state.alert * 0.15, intensity);
+        noiseCtx.globalAlpha = Math.min(0.47, 0.31 + state.alert * 0.15 + state.jam * 0.13, intensity);
         noiseCtx.imageSmoothingEnabled = true;
         noiseCtx.drawImage(noiseOff, 0, 0, noiseCanvas.width, noiseCanvas.height);
         noiseCtx.globalAlpha = 1;
@@ -6664,7 +7597,7 @@
         noiseCtx.fillStyle = rg;
         noiseCtx.fillRect(0, rollY - 42, noiseCanvas.width, 84);
         // Random breakup: bright tear band + a dark dropout line
-        if (Math.random() < 0.025 + intensity * 0.10) {
+        if (Math.random() < 0.025 + intensity * 0.10 + state.jam * 0.05) {
           var y = Math.random() * noiseCanvas.height;
           noiseCtx.fillStyle = 'rgba(255,255,255,' + (0.05 + Math.random() * 0.09) + ')';
           noiseCtx.fillRect(0, y, noiseCanvas.width, 3 + Math.random() * 16);
@@ -6678,6 +7611,8 @@
 
       /* ---------------- Camera ---------------- */
       var camFovCur = 106;
+      var camLagInit = false, camPosLag = new THREE.Vector3(),
+        camQuatLag = new THREE.Quaternion();
       function updateCamera(dt, tNow) {
         // The FPV camera sits at the airframe's centre, INSIDE the drone
         // model: the battery box (24×13×42 cm, centred 11 cm above the
@@ -6771,13 +7706,28 @@
         var shakeAmp = REDUCED ? 0 : state.shake;
         var vib = (state.onPad ? 0 : 0.006 + state.throttle * 0.012) * (REDUCED ? 0.3 : 1);
         var wob = (REDUCED || state.onPad) ? 0 : 1;
-        camera.position.copy(drone.pos);
+        /* Inertia camera: spring-lagged position (orientation lag
+           applied below), so dives/turns breathe instead of being
+           rigidly bolted to the airframe. Off = original feel. */
+        var inertia = state.camInertia;
+        if (inertia > 0 && !state.onPad) {
+          if (!camLagInit) {
+            camPosLag.copy(drone.pos); camQuatLag.copy(drone.quat); camLagInit = true;
+          }
+          var posK = 1 - Math.exp(-dt * (inertia === 1 ? 20 : 13));
+          camPosLag.lerp(drone.pos, posK);
+          camera.position.copy(camPosLag);
+        } else {
+          camLagInit = false;
+          camera.position.copy(drone.pos);
+        }
         camera.position.x += (Math.random() - 0.5) * (vib + shakeAmp * 0.5) + Math.sin(tNow * 1.7) * 0.022 * wob;
         camera.position.y += (Math.random() - 0.5) * (vib + shakeAmp * 0.5) + Math.sin(tNow * 2.3 + 1.2) * 0.017 * wob;
         camera.position.z += Math.cos(tNow * 1.35) * 0.018 * wob;
         // Motion smear on hard turns / very fast flight (recorded-lens blur)
         var turnRate = Math.abs(drone.angVel.x) + Math.abs(drone.angVel.z);
-        var blurPx = wob ? Math.min(1.3, Math.max(0, turnRate - 1.4) * 0.4 + Math.max(0, drone.vel.length() - 30) * 0.016) : 0;
+        var blurPx = wob ? Math.min(inertia > 0 ? 0.8 : 1.3,
+          Math.max(0, turnRate - 1.4) * 0.4 + Math.max(0, drone.vel.length() - 30) * 0.016) : 0;
         renderer.domElement.style.filter = blurPx > 0.05 ? 'blur(' + blurPx.toFixed(2) + 'px)' : '';
         // Auto-exposure like a real camera: nose up into the sky and the
         // picture stops down (no more blown-out white sky); nose down at
@@ -6786,6 +7736,10 @@
         var expTgt = THREE.MathUtils.clamp(0.97 - lookY * 0.22, 0.74, 1.02);
         renderer.toneMappingExposure += (expTgt - renderer.toneMappingExposure) * Math.min(1, dt * 2.5);
         var targetFov = state.mission === 'KAMIKAZE' ? 106 : (state.bomberDown ? 72 : 84);
+        if (inertia > 0 && (state.mission === 'KAMIKAZE' || !state.bomberDown)) {
+          var spdK = THREE.MathUtils.clamp(drone.vel.length() / 40, 0, 1);
+          targetFov *= 1 + spdK * (inertia === 1 ? 0.06 : 0.11);
+        }
         if (Math.abs(camFovCur - targetFov) > 0.4) {
           camFovCur += (targetFov - camFovCur) * Math.min(1, dt * 6);
           camera.fov = camFovCur; camera.updateProjectionMatrix();
@@ -6798,7 +7752,16 @@
         } else {
           var tilt = state.mission === 'BOMBER' ? 12 : state.camTilt;
           _q.setFromEuler(_e.set(THREE.MathUtils.degToRad(tilt), 0, 0, 'XYZ'));
-          camera.quaternion.copy(drone.quat).multiply(_q);
+          if (inertia > 0 && !state.onPad && camLagInit) {
+            var quatK = 1 - Math.exp(-dt * (inertia === 1 ? 15 : 9));
+            camQuatLag.slerp(drone.quat, quatK);
+            camera.quaternion.copy(camQuatLag).multiply(_q);
+            _q.setFromEuler(_e.set(Math.sin(tNow * 47) * 0.0012 * inertia, 0,
+              Math.cos(tNow * 41) * 0.0012 * inertia, 'XYZ'));
+            camera.quaternion.multiply(_q);
+          } else {
+            camera.quaternion.copy(drone.quat).multiply(_q);
+          }
           if (wob) {
             _q.setFromEuler(_e.set(Math.sin(tNow * 2.1) * 0.0035, Math.sin(tNow * 0.9) * 0.0025, Math.sin(tNow * 1.55) * 0.0055, 'XYZ'));
             camera.quaternion.multiply(_q);
@@ -6847,6 +7810,7 @@
           elapsedT += dt;
           var tNow = elapsedT;
           pollGamepad(); // once per frame, menu included (bars/wizard/buttons)
+          updateWind(dt, tNow);
           acc += dt;
           var steps = 0;
           while (acc >= STEP && steps < 3) {
@@ -6859,6 +7823,8 @@
           if (steps === 3) acc = 0;
           updateTargets(dt, tNow);
           updateAlert(dt);
+          updateJamming(dt);
+          updateAmbient(dt, tNow);
           updateEffects(dt);
           updateCamera(dt, tNow);
           // shadow camera follows the action
@@ -6888,7 +7854,11 @@
         currentTier: currentTier, priorityTarget: priorityTarget,
         updateAlert: updateAlert, explodeBarrel: explodeBarrel,
         checkGateResupply: checkGateResupply, needsService: needsService,
-        homeBeacon: homeBeacon, homeRingPulse: homeRingPulse, homeGate: homeGate };
+        homeBeacon: homeBeacon, homeRingPulse: homeRingPulse, homeGate: homeGate,
+        rebuildDroneWires: rebuildDroneWires, updatePayloadLabel: updatePayloadLabel,
+        pickWireStyle: pickWireStyle, spawnReinforcements: spawnReinforcements,
+        stats: stats, birds: birds, windVec: windVec, smolder: smolder,
+        cloudShadows: cloudShadows, updateWind: updateWind };
       animate();
       }, 10);
     });
