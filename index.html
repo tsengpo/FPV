@@ -13443,6 +13443,56 @@ function portableDisplay(){
           focus: new THREE.Vector3(jet.pos.x + 2.5, 2.6, jet.pos.z)
         };
       }
+      /* Outdoor kill: high observer-drone shot instead of orbiting.
+         A second drone hangs high off to one side recording the
+         strike — fixed wide framing, no circling, only a barely
+         perceptible hover drift / slow push-in. Camera sits on the
+         outboard side of the blast looking back across the scene so
+         the fireball, cook-offs, smoke column and surroundings all
+         stay in frame; aim point is offset past the target so the
+         explosion sits centre-low with room for the smoke to rise. */
+      function observerCam(killed, blastPos) {
+        var cx = 0, cz = 0, cy = 0, maxR = 0;
+        killed.forEach(function (t) {
+          cx += t.pos.x; cz += t.pos.z; cy += t.pos.y;
+          if ((t.radius || 0) > maxR) maxR = t.radius;
+        });
+        cx /= killed.length; cz /= killed.length; cy /= killed.length;
+        var spread = 0;
+        killed.forEach(function (t) {
+          var d = Math.hypot(t.pos.x - cx, t.pos.z - cz);
+          if (d > spread) spread = d;
+        });
+        /* Frame the whole kill group: bigger targets / wider groups
+           pull the observer back and up, within a sane band. */
+        var dist = Math.min(145, Math.max(64, 58 + spread * 1.3 + maxR * 1.35));
+        var height = Math.min(116, Math.max(82, dist * 1.05));
+        if (camera.aspect < 0.85) dist *= 1.22;   // portrait: pull back
+        /* Outboard azimuth (away from map centre) so the backdrop is
+           the base/terrain, not empty sky; fall back to south-west. */
+        var ax = cx, az = cz, al = Math.hypot(ax, az);
+        if (al < 25) { ax = -0.62; az = -0.78; al = 1; }
+        ax /= al; az /= al;
+        /* Slight side offset so the shot is not dead-on axis. */
+        var px = -az, pz = ax;
+        var camX = cx + ax * dist + px * dist * 0.18;
+        var camZ = cz + az * dist + pz * dist * 0.18;
+        var groundY = terrainH(cx, cz);
+        var camY = Math.max(groundY + height, terrainH(camX, camZ) + 42);
+        var cam = new THREE.Vector3(camX, camY, camZ);
+        /* Hover drift: ease ~6% closer and a few metres sideways
+           over the showcase — a recording drone holding station,
+           not an orbit. Total angular change stays a few degrees. */
+        var camEnd = new THREE.Vector3(
+          cx + (camX - cx) * 0.94 + px * 3.5,
+          camY - height * 0.04,
+          cz + (camZ - cz) * 0.94 + pz * 3.5);
+        /* Aim past/above the blast so it frames centre-low. */
+        var focus = new THREE.Vector3(cx - ax * 9, groundY + 5, cz - az * 9);
+        return { kind: 'observer', cam: cam, camEnd: camEnd, focus: focus,
+                 kickScale: 0.32, hover: true,
+                 height: height, dist: dist, spread: spread };
+      }
       /* Mega secondary for ammo / fuel targets: multi-wave cook-off
          far beyond a normal building. Visual only — damage and
          scoring already happened in markDestroyed. */
@@ -13537,11 +13587,10 @@ function portableDisplay(){
           var sj = shelterJetOf(killed);
           if (sj) {
             state.fixedCam = fixedShelterCam(sj);
-            state.orbitFocus.copy(state.fixedCam.focus);
           } else {
-            state.fixedCam = null;
-            state.orbitFocus.copy(drone.pos);
+            state.fixedCam = observerCam(killed, drone.pos);
           }
+          state.orbitFocus.copy(state.fixedCam.focus);
         } else {
           state.orbitCam = false; state.fixedCam = null;
         }
@@ -13755,11 +13804,10 @@ function portableDisplay(){
               var bsj = shelterJetOf(state.bdaKilled);
               if (bsj) {
                 state.fixedCam = fixedShelterCam(bsj);
-                state.bdaFocus.copy(state.fixedCam.focus);
               } else {
-                state.fixedCam = null;
-                state.bdaFocus.copy(bp);
+                state.fixedCam = observerCam(state.bdaKilled, bp);
               }
+              state.bdaFocus.copy(state.fixedCam.focus);
               state.shake = 0; // steady, clear BDA view
             } else {
               /* Miss: no BDA showcase, keep flying. */
@@ -15896,14 +15944,21 @@ function portableDisplay(){
           renderer.toneMappingExposure += (0.98 - renderer.toneMappingExposure) * Math.min(1, dt * 3);
           state.orbitT += dt;
           if (state.fixedCam) {
-            /* Shelter kill: locked-off at the shelter mouth, slow
-               push-in, watching the jet burn inside — no orbit. */
+            /* Fixed showcase cams, no orbit: shelter kill locked off
+               at the shelter mouth; outdoor kill from a high
+               observer drone recording the strike. */
             var fk = Math.min(1, state.orbitT / 4.2);
             fk = fk * fk * (3 - 2 * fk);
             camera.position.lerpVectors(state.fixedCam.cam, state.fixedCam.camEnd, fk);
+            if (state.fixedCam.hover) {
+              /* Observer drone holding station: centimetre-scale bob. */
+              camera.position.y += Math.sin(state.orbitT * 0.9) * 0.22;
+              camera.position.x += Math.sin(state.orbitT * 0.63 + 1.7) * 0.18;
+            }
             if (state.camKick > 0.01) {
-              camera.position.y += Math.sin(state.orbitT * 31) * 0.14 * state.camKick;
-              camera.position.x += Math.cos(state.orbitT * 27) * 0.1 * state.camKick;
+              var ks = state.fixedCam.kickScale || 1;
+              camera.position.y += Math.sin(state.orbitT * 31) * 0.14 * ks * state.camKick;
+              camera.position.x += Math.cos(state.orbitT * 27) * 0.1 * ks * state.camKick;
               state.camKick *= Math.exp(-dt * 1.6);
             }
             camera.lookAt(state.fixedCam.focus);
@@ -15941,9 +15996,15 @@ function portableDisplay(){
             var bk2 = Math.min(1, state.bdaT / 4.2);
             bk2 = bk2 * bk2 * (3 - 2 * bk2);
             camera.position.lerpVectors(state.fixedCam.cam, state.fixedCam.camEnd, bk2);
+            if (state.fixedCam.hover) {
+              /* Observer drone holding station: centimetre-scale bob. */
+              camera.position.y += Math.sin(state.bdaT * 0.9) * 0.22;
+              camera.position.x += Math.sin(state.bdaT * 0.63 + 1.7) * 0.18;
+            }
             if (state.camKick > 0.01) {
-              camera.position.y += Math.sin(state.bdaT * 31) * 0.14 * state.camKick;
-              camera.position.x += Math.cos(state.bdaT * 27) * 0.1 * state.camKick;
+              var ks = state.fixedCam.kickScale || 1;
+              camera.position.y += Math.sin(state.bdaT * 31) * 0.14 * ks * state.camKick;
+              camera.position.x += Math.cos(state.bdaT * 27) * 0.1 * ks * state.camKick;
               state.camKick *= Math.exp(-dt * 1.6);
             }
             camera.lookAt(state.fixedCam.focus);
