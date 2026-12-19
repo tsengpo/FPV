@@ -727,7 +727,7 @@ button{cursor:pointer}button:focus-visible{outline:2px solid white;outline-offse
     <div id="osdLayer" class="hidden">
       <button id="btnMenuHud" type="button" class="hamburger-btn" aria-label="選單"><span></span><span></span><span></span></button>
       <button id="btnCamView" type="button" class="cam-chip hidden">視角：前向飛行鏡</button>
-      <button id="btnDrop" type="button" class="drop-btn hidden" aria-label="投彈"><span class="drop-label" id="dropLabel">投彈</span><span class="drop-count" id="dropCount">彈藥 4 / 4</span></button>
+      <button id="btnDrop" type="button" class="drop-btn hidden" aria-label="投彈"><span class="drop-label" id="dropLabel">投彈</span><span class="drop-count" id="dropCount">弹药 4 / 4</span></button>
       <div class="osd-top osd-text">
         <div class="col">
           <div><span id="osdBatt" class="osd-big">25.2V</span> <span id="osdAmps">00.0A</span> <span id="osdMah" class="osd-dim">0000mAh</span></div>
@@ -941,7 +941,7 @@ button{cursor:pointer}button:focus-visible{outline:2px solid white;outline-offse
           </button>
           <button id="btnMapAirbase" type="button" class="map-btn">
             <span class="m-name"><span>解放軍空軍基地</span><span class="pick" id="pickMapAirbase">點擊選擇</span></span>
-            <p>跑道、機堡與殲-20</p>
+            <p>跑道、机堡與殲-20</p>
           </button>
         </div>
 
@@ -5792,6 +5792,7 @@ three/build/three.module.js:
         detonated: false,
         orbitCam: false, orbitT: 0, orbitFocus: new THREE.Vector3(),
         bdaCam: false, bdaT: 0, bdaFocus: new THREE.Vector3(),
+        detT: 0, fixedCam: null, camKick: 0,
         bomberDown: false,
         throttle: 0, yawIn: 0, pitchIn: 0, rollIn: 0,
         autoHover: false, hoverAlt: 12,
@@ -6310,7 +6311,9 @@ function portableDisplay(){
      let idx=(((Math.max(0,Math.min(.999,v))*sh)|0)*sw+(((u-Math.floor(u))*sw)|0))*4,pp=ind*4;
      let a=Math.min(1,Math.max(0,hh*8)),b=Math.min(1,Math.max(0,(hh+.09)*13));
      if(!mode&&depth[ind]){
-        let fg=Math.max(0,Math.min(1,(depth[ind]-.00146)*340)),haze=Math.min(.99,Math.max(.07,.32+hh*4));
+        /* portable haze matched to the WebGL fog: full clarity to
+           ~280 m slant, fully hazed only past ~2100 m (depth=1/z) */
+        let fg=Math.max(0,Math.min(1,(depth[ind]-.00048)*323)),haze=Math.min(.99,Math.max(.07,.32+hh*4));
         fg=fg*fg*(3-2*fg);
         for(let c=0;c<3;c++)px[pp+c]=px[pp+c]*fg+(1-fg)*(sky[idx+c]*haze+(1-haze)*(151+c*9));
         continue
@@ -6466,7 +6469,7 @@ function portableDisplay(){
       var scene = new THREE.Scene();
       // Aerial haze: distance melts into the horizon instead of popping
       // in flat game colours — a big part of why the picture read fake.
-      scene.fog = new THREE.Fog(0xbdb098, 240, 1280);
+      scene.fog = new THREE.Fog(0xbdb098, 252, 1984);
       var camera = new THREE.PerspectiveCamera(106, window.innerWidth / window.innerHeight, 0.35, 2600);
 
       function legacyEnvironment(){
@@ -7148,6 +7151,7 @@ function portableDisplay(){
           bBox(g, 1.15, 0.13, 0.04, -1.45, 1.95, 4.37, bMat(0x8a3324, 0.8));
           bBox(g, 1.45, 0.13, 0.04, -1.3, 1.6, 4.37, bMat(0x33506e, 0.8));
           g.userData.extras.push(board);
+          textPanel(g, '听党指挥 能打胜仗', 0, 4.08, 4.32, 9.6, 0.85, 0, '#ffffff', '#b01e14');
           var bagM = bMat(0x77694c, 1);                              // sandbag wall
           for (var row = 0; row < 2; row++) {
             for (var bx = -5.4; bx <= 5.4; bx += 1.55) {
@@ -7168,6 +7172,7 @@ function portableDisplay(){
           g.userData.extras.push(gen);
           g.userData.roof = roof; g.userData.walls = walls; g.userData.chim = exhaust;
           g.userData.h = 5.2; g.userData.w = 11; g.userData.d = 8.5; g.userData.roofRest = 1.0;
+          g.userData.hitBoxes = [{ ox: 1, oz: 0.8, hw: 8.8, hd: 6, h: 6.2 }]; // annex+gen+sandbags
         } else if (kind === 'AMMO') {
           var earth = bMat(0x6e5f45, 1); earth.flatShading = true;
           [[0, -6.4, 7.6, 2.1], [-7.2, 0, 2.1, 5.4], [7.2, 0, 2.1, 5.4],
@@ -7214,6 +7219,7 @@ function portableDisplay(){
           });
           g.userData.roof = roof2; g.userData.walls = walls2; g.userData.chim = vent;
           g.userData.h = 7.0; g.userData.w = 10; g.userData.d = 8.5; g.userData.roofRest = 1.4;
+          g.userData.hitBoxes = [{ hw: 8.4, hd: 7.6, h: 8 }];   // blast berms included
         } else if (kind === 'COMMS') {
           var hut = bBox(g, 6.5, 3.4, 5.5, -2.6, 1.7, 0, bMat(0xa8a294, 0.95));
           var roof3 = new THREE.Group(); roof3.position.set(-2.6, 3.4, 0); g.add(roof3);
@@ -7290,6 +7296,8 @@ function portableDisplay(){
           g.userData.roof = roof3; g.userData.walls = hut; g.userData.chim = dish;
           g.userData.tower = tower; g.userData.guyWires = guys;
           g.userData.h = 3.8; g.userData.w = 9; g.userData.d = 6; g.userData.roofRest = 0.8;
+          g.userData.hitBoxes = [{ ox: -3.4, hw: 4.6, hd: 3.1, h: 4.2 },  // hut+gen+spool
+            { ox: 4.6, oz: -0.4, hw: 2.3, hd: 2.3, h: 17.5 }];            // lattice tower
         } else { /* SUPPLY warehouse */
           var wallM2 = bMat(0x7d8478, 0.75, 0.25);
           var walls3 = bBox(g, 14, 5, 8.5, 0, 2.5, 0, wallM2);
@@ -7341,6 +7349,7 @@ function portableDisplay(){
           g.userData.extras.push(fk);
           g.userData.roof = roof4; g.userData.walls = walls3; g.userData.chim = vent2;
           g.userData.h = 7.3; g.userData.w = 14; g.userData.d = 8.5; g.userData.roofRest = 1.6;
+          g.userData.hitBoxes = [{ oz: 1.4, hw: 7.8, hd: 6.4, h: 7.3 }]; // dock+crates+forklift
         }
         return g;
       }
@@ -7595,6 +7604,42 @@ function portableDisplay(){
         g.rotateY(-Math.PI / 2); g.translate(thick / 2, 0, 0);
         return shadowed(new THREE.Mesh(g, mat));
       }
+      /* DSI bump: a flattened, elongated cap that hugs the fuselage
+         side and grows out of it toward the intake lip -- NOT a ball.
+         Stations run nose->tail: [z, baseX, depth, halfH, yCentre].
+         The base edge is buried in the fuselage/intake cowl, only a
+         shallow streamlined crest (max ~0.45 m proud of the local
+         fuselage line) shows, tapering away fore and aft. */
+      function abDsiBump(side, mat) {
+        var st = [[4.50, 1.00, 0.02, 0.03, 1.94],
+                  [4.15, 1.04, 0.20, 0.30, 1.92],
+                  [3.55, 1.12, 0.38, 0.50, 1.89],
+                  [2.85, 1.22, 0.50, 0.60, 1.86],
+                  [2.10, 1.32, 0.54, 0.64, 1.83],
+                  [1.40, 1.40, 0.56, 0.62, 1.81],
+                  [0.70, 1.45, 0.55, 0.58, 1.80],
+                  [0.00, 1.48, 0.50, 0.52, 1.80],
+                  [-0.60, 1.50, 0.42, 0.45, 1.80]];
+        var seg = 14, v = [], uv = [], ix = [];
+        st.forEach(function (q, i) {
+          for (var j = 0; j <= seg; j++) {
+            var t = j / seg * 2 - 1;                    // -1 bottom .. 1 top
+            var cap = Math.pow(Math.max(0, 1 - t * t), 0.38);
+            v.push(side * (q[1] + q[2] * cap), q[4] + q[3] * t, q[0]);
+            uv.push(j / seg, i / (st.length - 1) * 2);
+            if (j < seg && i) {
+              var l = i * (seg + 1) + j, a = l - seg - 1, b = l - seg;
+              if (side > 0) ix.push(a, l, b, b, l, l + 1);
+              else ix.push(a, b, l, b, l + 1, l);
+            }
+          }
+        });
+        var geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+        geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+        geo.setIndex(ix); geo.computeVertexNormals();
+        return shadowed(new THREE.Mesh(geo, mat));
+      }
       var abJetTexCache = {};
       function abJetSkinTex(kind) {
         if (abJetTexCache[kind]) return abJetTexCache[kind];
@@ -7819,16 +7864,31 @@ function portableDisplay(){
           var r = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), grnM);
           r.position.set(x, y, z); g.add(r);
         }
-        function intakeMouth(x, y, z, w, h) {          // lip frame + dark duct + fan face
-          bBox(g, w + 0.16, h + 0.16, 0.14, x, y, z, skinDk);
-          bBox(g, w, h, 0.2, x, y, z - 0.04, darkM);
+        function intakeMouth(x, y, z, w, h, trap) {    // lip frame + dark duct + fan face
+          var mg = new THREE.Group(); mg.position.set(x, y, z); g.add(mg);
+          trap = trap || 0;
+          function mouthShape(ww, hh) {
+            var bw = ww / 2, tw = bw * (1 - trap), sh = new THREE.Shape();
+            sh.moveTo(-bw, -hh / 2); sh.lineTo(bw, -hh / 2);
+            sh.lineTo(tw, hh / 2); sh.lineTo(-tw, hh / 2); sh.closePath();
+            return sh;
+          }
+          var frameSh = mouthShape(w + 0.16, h + 0.16);
+          frameSh.holes.push(mouthShape(w, h));
+          var frameGeo = new THREE.ExtrudeGeometry(frameSh,
+            { depth: 0.16, bevelEnabled: false });
+          frameGeo.translate(0, 0, -0.08);
+          mg.add(shadowed(new THREE.Mesh(frameGeo, skinDk)));
+          var back = new THREE.Mesh(new THREE.ShapeGeometry(mouthShape(w, h)), darkM);
+          back.position.z = -0.2; mg.add(back);
           var fan = new THREE.Mesh(new THREE.CircleGeometry(Math.min(w, h) * 0.42, 16),
             bMat(0x3a3f42, 0.45, 0.8));
-          fan.position.set(x, y, z - 0.16); g.add(fan);
+          fan.position.z = -0.17; mg.add(fan);
           for (var fb = 0; fb < 6; fb++) {
-            var blade = bBox(g, 0.05, Math.min(w, h) * 0.8, 0.03, x, y, z - 0.15, steelM);
+            var blade = bBox(mg, 0.05, Math.min(w, h) * 0.8, 0.03, 0, 0, -0.16, steelM);
             blade.rotation.z = fb * Math.PI / 6;
           }
+          return mg;
         }
         if (kind === 'J10') {                          // delta + canards, single fin
           wing = abWing([[0.7, 1.8], [4.9, -3.4], [4.9, -4.6], [0.8, -5.4],
@@ -7853,8 +7913,10 @@ function portableDisplay(){
           tailG.add(ventral);
           /* chin intake with splitter plate */
           var intake = bBox(g, 1.25, 0.85, 3.6, 0, 1.18, 2.2, skin2);
-          intakeMouth(0, 1.18, 4.04, 1.02, 0.6);
+          intakeMouth(0, 1.18, 4.04, 1.02, 0.6, 0.08).rotation.x = 0.1;
           bBox(g, 1.1, 0.08, 0.7, 0, 1.68, 3.85, skinDk);            // splitter
+          var chinRamp = bBox(g, 1.15, 0.1, 1.1, 0, 0.78, 3.75, skin2);
+          chinRamp.rotation.x = -0.3;                                  // lower lip ramp
           panels.push(intake);
         } else if (kind === 'J16') {                   // flanker: swept wing, twin fins
           wing = abWing([[1.0, 2.6], [7.4, -2.2], [7.4, -3.6], [1.2, -5.2],
@@ -7880,7 +7942,9 @@ function portableDisplay(){
             var ink = bBox(g, 0.95, 1.05, 4.6, s * 1.5, 1.55, 0.4, skin2);
             var wedge = bBox(g, 0.9, 0.16, 1.5, s * 1.5, 2.16, 2.2, skinDk);
             wedge.rotation.x = 0.32;
-            intakeMouth(s * 1.5, 1.55, 2.74, 0.76, 0.82);
+            var wedgeLo = bBox(g, 0.9, 0.14, 1.3, s * 1.5, 0.98, 2.25, skin2);
+            wedgeLo.rotation.x = -0.26;
+            intakeMouth(s * 1.5, 1.55, 2.74, 0.76, 0.82).rotation.x = 0.06;
             panels.push(ink);
           });
           /* tail sting + drag-chute fairing between the nozzles */
@@ -7902,14 +7966,13 @@ function portableDisplay(){
             tailG.add(fin);
             var stab = abWing([[1.0 * s, 0], [4.6 * s, -1.9], [4.6 * s, -2.9], [1.1 * s, -2.8]], 0.13, skin2);
             stab.position.set(0, 2.1, -7.9); tailG.add(stab);
-            /* DSI bump + serrated intake */
-            var bump = new THREE.Mesh(new THREE.SphereGeometry(0.85, 14, 10), skin2);
-            bump.scale.set(0.75, 0.95, 1.7); bump.position.set(s * 1.55, 1.95, 2.6);
-            bump.castShadow = true; g.add(bump);
-            var ink = bBox(g, 0.9, 1.0, 3.4, s * 1.72, 1.8, 0.2, skin2);
-            intakeMouth(s * 1.72, 1.8, 1.94, 0.7, 0.78);
+            /* DSI bump: flattened streamlined cap fused to the fuselage
+               side, crest ahead of a slanted trapezoid intake lip */
+            g.add(abDsiBump(s, skin2));
+            var ink = bBox(g, 0.78, 1.0, 3.4, s * 1.62, 1.8, 0.2, skin2);
+            intakeMouth(s * 1.62, 1.8, 1.94, 0.64, 0.78, 0.22).rotation.x = 0.2;
             /* side weapon-bay outline */
-            bBox(g, 0.05, 0.62, 3.6, s * 1.86, 1.72, 0.4, frameM);
+            bBox(g, 0.05, 0.62, 3.6, s * 2.02, 1.72, 0.4, frameM);
             panels.push(ink);
             var vf = abFin([[-8.2, 1.45], [-9.9, 0.75], [-10.5, 1.4]], 0.11, skin2);
             vf.position.x = s * 1.15; tailG.add(vf);
@@ -8210,7 +8273,7 @@ function portableDisplay(){
           backLight.position.set(9, 7.2, 0); g.add(backLight);
         }
         /* number board over the door */
-        textPanel(g, '機堡', -15.22, 10.25, 0, 4.6, 1.2, -Math.PI / 2, '#f3e9c8', '#3a4140');
+        textPanel(g, '机堡', -15.22, 10.25, 0, 4.6, 1.2, -Math.PI / 2, '#f3e9c8', '#3a4140');
         g.userData = { doorW: doorW, doorH: doorH, R: R, LEN: LEN };
         return g;
       }
@@ -8297,7 +8360,10 @@ function portableDisplay(){
         dish.material.side = THREE.DoubleSide;
         dish.position.set(3.4, 3.6, -2.6); dish.rotation.set(-0.6, 0, 1.0); cab.add(dish);
         g.add(cab);
-        g.userData = { w: 9, d: 9, h: 25, roof: cab, walls: shaft, extras: [] };
+        g.userData = { w: 9, d: 9, h: 25, roof: cab, walls: shaft, extras: [],
+          hitBoxes: [{ hw: 4.6, hd: 4.6, h: 3.2 },              // base block
+                     { hw: 2.4, hd: 2.4, h: 21.9 },             // shaft
+                     { hw: 4.9, hd: 4.9, y0: 21.4, h: 25.2 }] }; // cab
         return g;
       }
       function buildRadar() {
@@ -8356,6 +8422,201 @@ function portableDisplay(){
         g.userData = { w: 40, d: 31, h: 10.5, roof: null, extras: extras };
         return g;
       }
+      /* Substation as a destructible BASE target: three oil-filled
+         transformers (tossable extras) + two lattice gantry masts,
+         insulator bushings and busbars. Same footprint/look as the
+         old scenery substation at (206,6). */
+      function buildSubstation() {
+        var g = new THREE.Group(), extras = [];
+        var slabM = new THREE.Mesh(new THREE.PlaneGeometry(30, 24),
+          micro(14, 0x8a8c84, 0.96));
+        slabM.rotation.x = -Math.PI / 2; slabM.position.y = 0.14;
+        slabM.receiveShadow = true; g.add(slabM);
+        var tankM = micro(9, 0x5f6d62, 0.62); tankM.metalness = 0.35;
+        var finM = micro(9, 0x4c584e, 0.7); finM.metalness = 0.3;
+        var bushM = bMat(0x9a7a68, 0.55, 0.1);
+        var steelM = bMat(0x7d8478, 0.5, 0.6);
+        [-9, 0, 9].forEach(function (tx) {
+          var tr = new THREE.Group(); tr.position.set(tx, 0, -4);
+          bBox(tr, 6.4, 4.4, 4.6, 0, 2.2, 0, tankM);
+          bBox(tr, 6.7, 0.35, 4.9, 0, 4.55, 0, finM);          // lid
+          for (var f = 0; f < 5; f++)                          // radiator fins
+            bBox(tr, 0.5, 3.8, 0.24, -2.6 + f * 1.3, 2.2, 2.45, finM);
+          for (var b = -1; b <= 1; b++) {                      // bushings
+            bCyl(tr, 0.16, 0.26, 2.4, 8, b * 1.9, 5.9, 0, bushM);
+            bCyl(tr, 0.34, 0.34, 0.18, 8, b * 1.9, 5.3, 0, bushM);
+            bCyl(tr, 0.05, 0.05, 0.9, 6, b * 1.9, 7.4, 0, steelM);
+          }
+          var cons = bCyl(tr, 0.85, 0.85, 4.6, 12, 0, 5.6, -3.1, tankM);
+          cons.rotation.z = Math.PI / 2;                       // oil conservator
+          g.add(tr); extras.push(tr);
+        });
+        [-11, 11].forEach(function (mx) {
+          var mast = new THREE.Group(); mast.position.set(mx, 0, 7);
+          for (var lx = -1; lx <= 1; lx += 2)
+            for (var lz = -1; lz <= 1; lz += 2)
+              beamBetween(mast, lx * 2.4, 0, lz * 2.4,
+                lx * 0.55, 17, lz * 0.55, 0.15, steelM);
+          bBox(mast, 8.6, 0.4, 0.4, 0, 16.4, 0, steelM);
+          bBox(mast, 6.8, 0.34, 0.34, 0, 14.6, 0, steelM);
+          for (var s = -1; s <= 1; s++)
+            bCyl(mast, 0.14, 0.2, 1.6, 8, s * 3.2, 15.4, 0, bushM);
+          g.add(mast); extras.push(mast);
+        });
+        /* busbars: transformer bushings up to the gantry crossarms */
+        [-9, 0, 9].forEach(function (tx) {
+          beamBetween(g, tx, 7.6, -4, tx < 0 ? -11 : 11, 15.2, 7, 0.05, steelM);
+        });
+        beamBetween(g, -11, 16.4, 7, 11, 16.4, 7, 0.05, steelM);
+        var sign = textPanel(g, '变电站', 0, 5.2, 13.4, 9, 2.2, 0,
+          '#f3e9c8', '#5d2a22');
+        sign.material.transparent = true;   // keep out of the far proxy
+        g.userData = { w: 30, d: 24, h: 17, roof: null, extras: extras,
+          hitBoxes: [{ hw: 15.6, hd: 13.2, h: 17 }] };   // transformers + masts + sign
+        return g;
+      }
+
+      /* Gabled hall as a destructible BASE target: same look as the
+         scenery hall() (corrugated walls, prism roof, segmented door,
+         window strip, sign) but the roof is its own group so the kill
+         can toss/collapse it and the sign rides the target. */
+      function abHall(w, d, h, wallC, roofC, label) {
+        var g = new THREE.Group(), rh = Math.min(5.5, d * 0.22);
+        var walls = bBox(g, w, h, d, 0, h / 2, 0, micro(13, wallC, 0.82));
+        bBox(g, w + 0.8, 1.1, d + 0.8, 0, 0.55, 0, micro(-1, 0xa9a79c, 0.92));
+        var roof = new THREE.Group(); roof.position.y = h; g.add(roof);
+        var roofKit = drawKit(roof, 13, 2.4), win = drawKit(g, -3, 2.6),
+            trim = drawKit(g);
+        var slope = Math.hypot(d / 2 + 0.7, rh), ang = Math.atan2(rh, d / 2);
+        roofKit.box(0, rh / 2, -d / 4, w + 1.2, 0.32, slope, roofC, 0, -ang);
+        roofKit.box(0, rh / 2, d / 4, w + 1.2, 0.32, slope, roofC, 0, ang);
+        trim.box(0, rh + 0.12, 0, w + 1.2, 0.28, 0.9, 0x5c6058);
+        for (var vx = -w / 2 + 6; vx < w / 2 - 3; vx += 11) {
+          trim.box(vx, rh * 0.72, 0, 1.7, 1.5, 1.7, 0x8b9094);
+          trim.box(vx, rh * 0.72 + 0.95, 0, 2.1, 0.3, 2.1, 0x6d7268);
+        }
+        var gableM = micro(13, wallC, 0.85);
+        [-1, 1].forEach(function (sd) {
+          var sh = new THREE.Shape();
+          sh.moveTo(-d / 2, 0); sh.lineTo(d / 2, 0); sh.lineTo(0, rh); sh.closePath();
+          var gm = shadowed(new THREE.Mesh(new THREE.ShapeGeometry(sh), gableM));
+          gm.material = gableM.clone(); gm.material.side = THREE.DoubleSide;
+          gm.rotation.y = Math.PI / 2; gm.position.set(sd * w / 2, 0, 0);
+          roof.add(gm);
+        });
+        var dw = Math.min(w * 0.52, 30), dh = h * 0.72;
+        for (var i = 0; i < 6; i++)
+          trim.box(-dw / 2 + dw * (i + 0.5) / 6, dh / 2, d / 2 + 0.14,
+            dw / 6 - 0.18, dh, 0.24, i % 2 ? 0x7e8a84 : 0x8b9790);
+        trim.box(0, dh + 0.45, d / 2 + 0.2, dw + 1.6, 0.8, 0.4, 0x565c54);
+        for (var sd2 = -1; sd2 <= 1; sd2 += 2) {
+          var n = Math.max(3, Math.round(w / 5));
+          for (var wi = 0; wi < n; wi++) {
+            var wx = (wi / (n - 1) - 0.5) * (w - 5);
+            if (sd2 === 1 && Math.abs(wx) < dw / 2 + 1.6) continue;
+            win.box(wx, h * 0.68, sd2 * (d / 2 + 0.07), 2.4, 1.7, 0.1, 0xd7e6ee);
+          }
+        }
+        if (label) {
+          var sign = textPanel(g, label, 0, h - 0.4, d / 2 + 0.32,
+            Math.min(20, w * 0.5), 2.4, 0, '#f3e9c8', '#5d2a22');
+          sign.material.transparent = true;   // keep out of the far proxy
+        }
+        roofKit.end(340); win.end(280, 1.25, true); trim.end(300);
+        g.userData = { w: w, d: d, h: h + rh, roof: roof, walls: walls, extras: [] };
+        return g;
+      }
+      /* Oil warehouse (-168,-88): warehouse hall + loading docks +
+         fuel drums inside that megaBoom throws out on the kill. */
+      function buildOilWarehouse() {
+        var g = abHall(27, 34, 9, 0xb8b2a2, 0x707a72, '油料仓库');
+        var trim = drawKit(g);
+        for (var i = -1; i <= 1; i++) {
+          trim.box(i * 27 * 0.3, 2.1, 34 / 2 + 0.16, 4.6, 4.2, 0.22, 0x77827a);
+          trim.box(i * 27 * 0.3, 0.5, 34 / 2 + 1.5, 5.4, 1.0, 2.6, 0x9a968a);
+        }
+        trim.end(300);
+        var drums = [];
+        var drumM = bMat(0x5d6b4a, 0.62, 0.35), drumM2 = bMat(0x8a6a3a, 0.62, 0.35);
+        for (var di = 0; di < 8; di++) {
+          var drum = shadowed(new THREE.Mesh(
+            new THREE.CylinderGeometry(0.42, 0.42, 1.05, 12),
+            di % 2 ? drumM2 : drumM));
+          drum.position.set(-8.4 + (di % 4) * 5.6, 0.53, 12.5 - Math.floor(di / 4) * 2.2);
+          g.add(drum); drums.push(drum);
+        }
+        g.userData.drums = drums;
+        return g;
+      }
+      /* Boiler house (14,-252): hall + banded chimney (tossable extra,
+         beacon rides it) + coal pile. */
+      function buildBoilerHouse() {
+        var g = abHall(32, 19, 11, 0xa89a86, 0x6d4a3a, '锅炉房');
+        var chimG = new THREE.Group(); chimG.position.set(-21, 0, -3);
+        var chim = shadowed(new THREE.Mesh(
+          new THREE.CylinderGeometry(1.7, 2.6, 38, 14), micro(2, 0xb9a894, 0.9)));
+        chim.position.y = 19; chimG.add(chim);
+        [30, 34.5].forEach(function (y) {
+          var band = shadowed(new THREE.Mesh(
+            new THREE.CylinderGeometry(1.86 - (y - 30) * 0.02, 1.9 - (y - 30) * 0.02, 2.4, 14),
+            bMat(0xa83226, 0.8)));
+          band.position.y = y; chimG.add(band);
+        });
+        var bm = new THREE.MeshStandardMaterial({ color: 0x7a1610,
+          emissive: 0xff2a1a, emissiveIntensity: 1.6 });
+        var bc = new THREE.Mesh(new THREE.SphereGeometry(0.34, 8, 7), bm);
+        bc.position.y = 38.6; chimG.add(bc); beaconMats.push(bm);
+        g.add(chimG);
+        var coal = shadowed(new THREE.Mesh(new THREE.ConeGeometry(6.5, 4.2, 12),
+          micro(8, 0x3a3d3a, 0.98)));
+        coal.position.set(21, 2.1, 2); g.add(coal);
+        beamBetween(g, -18, 6, -3, -14, 8.5, 0, 0.55, bMat(0x8b9094, 0.5, 0.6));
+        beamBetween(g, 14, 4, 2, 18, 2.4, 2, 0.4, bMat(0x6d7268, 0.6, 0.5));
+        g.userData.extras = [chimG];
+        g.userData.h = 15;
+        g.userData.hitBoxes = [{ hw: 16, hd: 9.5, h: 15 },          // hall
+          { ox: -21, oz: -3, hw: 3, hd: 3, h: 38.6 },               // chimney
+          { ox: 21, oz: 2, hw: 6.5, hd: 6.5, h: 4.2 }];             // coal pile
+        return g;
+      }
+      /* Water tower (-8,186): legs + tank in one subgroup so the kill
+         topples the whole tower; pump house stays scenery props. */
+      function buildWaterTower() {
+        var g = new THREE.Group();
+        var sub = new THREE.Group(); g.add(sub);
+        var legM = bMat(0x6d7268, 0.6, 0.5);
+        for (var wi = 0; wi < 4; wi++) {
+          var wa = wi / 4 * Math.PI * 2 + 0.78;
+          var wa2 = (wi + 1) / 4 * Math.PI * 2 + 0.78;
+          beamBetween(sub, Math.sin(wa) * 3.4, 0, Math.cos(wa) * 3.4,
+                      Math.sin(wa) * 2.2, 15, Math.cos(wa) * 2.2, 0.17, legM);
+          beamBetween(sub, Math.sin(wa) * 2.95, 7.5, Math.cos(wa) * 2.95,
+                      Math.sin(wa2) * 2.95, 7.5, Math.cos(wa2) * 2.95, 0.07, legM);
+          beamBetween(sub, Math.sin(wa) * 3.4, 0.4, Math.cos(wa) * 3.4,
+                      Math.sin(wa2) * 2.95, 7.5, Math.cos(wa2) * 2.95, 0.06, legM);
+        }
+        bCyl(sub, 0.22, 0.22, 15, 8, 0, 7.5, 0, legM);          // riser pipe
+        var tank = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(4.3, 4.3, 5.4, 18),
+          micro(9, 0xaeb4ae, 0.55)));
+        tank.position.y = 17.8; sub.add(tank);
+        var cone = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(1.2, 4.3, 1.6, 18),
+          micro(9, 0x9aa29a, 0.6)));
+        cone.position.y = 14.4; sub.add(cone);
+        var wtRoof = shadowed(new THREE.Mesh(new THREE.ConeGeometry(4.7, 1.9, 18),
+          micro(13, 0x70766e, 0.7)));
+        wtRoof.position.y = 21.4; sub.add(wtRoof);
+        var sign = textPanel(sub, '水塔', 0, 17.8, 4.36, 5.5, 1.9, 0,
+          '#f3e9c8', '#33505e');
+        sign.material.transparent = true;   // keep out of the far proxy
+        g.userData = { w: 9, d: 9, h: 22, roof: null, tower: sub, extras: [],
+          hitBoxes: [{ hw: 3.7, hd: 3.7, h: 15 },               // legs
+                     { hw: 4.8, hd: 4.8, y0: 13.4, h: 22.4 }] }; // tank
+        return g;
+      }
+      /* Maintenance hangar (28,-202): big hall, roof collapses on kill. */
+      function buildMaintHangar() {
+        return abHall(58, 37, 14.5, 0xaeb6ac, 0x5f6d62, '维修机库');
+      }
       function buildAmmoDepot() {
         var g = new THREE.Group();
         var extras = [];
@@ -8369,7 +8630,7 @@ function portableDisplay(){
           r2.rotation.x = -0.42;
           wh.add(roof); extras.push(roof);
           bBox(wh, 4.4, 3.6, 0.25, 0, 1.8, 4.6, bMat(0x4c5548, 0.65, 0.35));
-          textPanel(wh, '彈藥庫 ' + (i + 1), 0, 3.9, 4.72, 5.2, 1.4, 0, '#f3e9c8', '#5a2d22');
+          textPanel(wh, '弹药库 ' + (i + 1), 0, 3.9, 4.72, 5.2, 1.4, 0, '#f3e9c8', '#5a2d22');
           g.add(wh);
         });
         /* earth berms around the pair */
@@ -8669,7 +8930,7 @@ function portableDisplay(){
           beamBetween(g, sd * 1.4, 1.15, 2.4, sd * 2.75, 0.16, 2.75, 0.1, darkM);
           bBox(g, 0.8, 0.18, 0.8, sd * 2.8, 0.1, 2.8, darkM);
         });
-        vehSideKit(g, 10.5, 3.05, 2.3, '紅旗');
+        vehSideKit(g, 10.5, 3.05, 2.3, '红旗');
         crates.push(bBox(g, 1.6, 0.8, 2.4, 2.7, 0.42, 1.4, bMat(0x5d6b4a, 0.85)));
         crates.push(bBox(g, 1.6, 0.8, 2.4, -2.7, 0.42, -0.6, bMat(0x6b6248, 0.9)));
         g.userData = { w: 4, d: 11, h: 7, roof: null, extras: extras, label: label,
@@ -8699,8 +8960,8 @@ function portableDisplay(){
         });
         kit.box(0, 4.42, -0.7, 2.7, 0.1, 5.3, 0x4c5548);               // roof rim
         kit.end(130);
-        textPanel(g, '指揮', 1.52, 3.0, 1.55, 1.2, 0.42, Math.PI / 2, '#e8e2cc');
-        textPanel(g, '指揮', -1.52, 3.0, 1.55, 1.2, 0.42, -Math.PI / 2, '#e8e2cc');
+        textPanel(g, '指挥', 1.52, 3.0, 1.55, 1.2, 0.42, Math.PI / 2, '#e8e2cc');
+        textPanel(g, '指挥', -1.52, 3.0, 1.55, 1.2, 0.42, -Math.PI / 2, '#e8e2cc');
         var mast = new THREE.Group(); mast.position.set(0, 4.4, -2.4); g.add(mast);
         bCyl(mast, 0.13, 0.22, 3.4, 10, 0, 1.7, 0, darkM);
         beamBetween(mast, -1.15, 0.1, 0, -0.12, 2.5, 0, 0.05, darkM);
@@ -8801,8 +9062,8 @@ function portableDisplay(){
         tk.box(0.72, 1.62, -0.65, 0.4, 0.22, 0.06, 0x7fa8b8);
         tk.beam(1.1, 1.45, -1.8, 1.28, 3.6, -2.15, 0.016, 0x2b2e28);   // antenna
         tk.end(130);
-        textPanel(yawG, '陸盾', 1.32, 0.85, -0.35, 1.25, 0.44, Math.PI / 2, '#e8e2cc');
-        textPanel(yawG, '陸盾', -1.32, 0.85, -0.35, 1.25, 0.44, -Math.PI / 2, '#e8e2cc');
+        textPanel(yawG, '陆盾', 1.32, 0.85, -0.35, 1.25, 0.44, Math.PI / 2, '#e8e2cc');
+        textPanel(yawG, '陆盾', -1.32, 0.85, -0.35, 1.25, 0.44, -Math.PI / 2, '#e8e2cc');
         vehSideKit(g, 10.4, 3.05, 2.3, '八一');
         crates.push(bBox(g, 1.4, 0.75, 2.0, 2.6, 0.4, 2.0, bMat(0x5d6b4a, 0.85)));
         crates.push(bBox(g, 1.4, 0.75, 2.0, -2.6, 0.4, 0.8, bMat(0x6b6248, 0.9)));
@@ -8960,7 +9221,7 @@ function portableDisplay(){
         }
         /* boiler house with banded chimney + coal pile (plant homage) */
         function boiler() {
-          var g = hall(32, 19, 11, 0xa89a86, 0x6d4a3a, '鍋爐房', 1);
+          var g = hall(32, 19, 11, 0xa89a86, 0x6d4a3a, '锅炉房', 1);
           var chimM = micro(2, 0xb9a894, 0.9);
           var chim = shadowed(new THREE.Mesh(
             new THREE.CylinderGeometry(1.7, 2.6, 38, 14), chimM));
@@ -9050,12 +9311,12 @@ function portableDisplay(){
 
         /* ===== north district: maintenance + logistics (z -270..-160) ===== */
         slab(38, -228, 150, 9, taxiM, 0.15);
-        var hangar = hall(58, 37, 14.5, 0xaeb6ac, 0x5f6d62, '維修機庫', 1);
-        place(hangar, 28, -202, 0, 29, 18.5, 19);
+        /* 维修机库 (28,-202) is a destructible target now — spawned by
+           spawnAirbaseTargets via buildMaintHangar(), not scenery. */
         slab(28, -176, 58, 15, taxiM, 0.17);
-        place(warehouse(34, 25, 9, '航材倉庫'), 82, -204, 0, 17, 12.5, 13);
-        place(boiler(), 14, -252, 0, 16, 9.5, 15);
-        abCollide(-7, -255, 2.8, 2.8, 38, 0);          // chimney
+        place(warehouse(34, 25, 9, '航材仓库'), 82, -204, 0, 17, 12.5, 13);
+        /* 锅炉房 (14,-252) + chimney is a destructible target now —
+           spawned by spawnAirbaseTargets via buildBoilerHouse(). */
         place(silos(3), 58, -252, 0, 15, 4.6, 21);
         place(abBlock(30, 12, 14, 0xcac2ae, 0x5f5a52, 3), 94, -246, 0, 15, 7, 12.5);
         containers(-6, -196, 4, Math.PI / 2);
@@ -9063,23 +9324,24 @@ function portableDisplay(){
 
         /* ===== west district: depot row along perimeter road ===== */
         slab(-144, 0, 7, 356, taxiM, 0.15);
-        place(warehouse(27, 34, 9, '裝備倉庫'), -168, 140, Math.PI / 2, 13.5, 17, 13);
-        place(hall(40, 27, 12, 0xaeb6ac, 0x5f6d62, '車輛維修廠', 1),
+        place(warehouse(27, 34, 9, '装备仓库'), -168, 140, Math.PI / 2, 13.5, 17, 13);
+        place(hall(40, 27, 12, 0xaeb6ac, 0x5f6d62, '车辆维修厂', 1),
           -168, 86, Math.PI / 2, 20, 13.5, 16);
-        place(warehouse(27, 32, 9, '被裝倉庫'), -168, 28, Math.PI / 2, 13.5, 16, 13);
+        place(warehouse(27, 32, 9, '被装仓库'), -168, 28, Math.PI / 2, 13.5, 16, 13);
         place(abBlock(34, 11, 14, 0xc4bba6, 0x6d4a3a, 3), -168, -30, Math.PI / 2, 17, 7, 11.5);
-        place(warehouse(27, 34, 9, '油料倉庫'), -168, -88, Math.PI / 2, 13.5, 17, 13);
-        place(hall(36, 27, 11, 0xb0aa98, 0x707a72, '地面裝備庫', 1),
+        /* 油料仓库 (-168,-88) is a destructible target now — spawned by
+           spawnAirbaseTargets via buildOilWarehouse(), not scenery. */
+        place(hall(36, 27, 11, 0xb0aa98, 0x707a72, '地面装备库', 1),
           -168, -146, Math.PI / 2, 18, 13.5, 15);
         containers(-156, 190, 3, 0);
         lampRow(-140, -168, -140, 168, 13);
 
         /* ===== east district: warehouses + power ===== */
         slab(178, -40, 6, 250, taxiM, 0.15);
-        place(warehouse(30, 46, 9.5, '航材倉庫'), 206, -122, -Math.PI / 2, 15, 23, 13.5);
-        place(warehouse(30, 40, 9.5, '裝備倉庫'), 206, -62, -Math.PI / 2, 15, 20, 13.5);
-        place(substation(), 206, 6, 0, 15, 12, 17);
-        textPanel(worldGroup, '變電站', 206, 5.2, 19.4, 9, 2.2, 0, '#f3e9c8', '#5d2a22');
+        place(warehouse(30, 46, 9.5, '航材仓库'), 206, -122, -Math.PI / 2, 15, 23, 13.5);
+        place(warehouse(30, 40, 9.5, '装备仓库'), 206, -62, -Math.PI / 2, 15, 20, 13.5);
+        /* 变电站 (206,6) is a destructible target now — spawned by
+           spawnAirbaseTargets via buildSubstation(), not scenery. */
         place(abBlock(28, 10, 14, 0xd0c8b2, 0x74553a, 3), 208, 122, -Math.PI / 2, 14, 7, 10.5);
         containers(206, -172, 4, Math.PI / 2);
         lampRow(176, -160, 176, 56, 9);
@@ -9108,16 +9370,10 @@ function portableDisplay(){
         place(abBlock(36, 11, 14, 0xcac2ae, 0x6d4a3a, 3), -146, 176, 0, 18, 7, 11.5);
         place(abBlock(36, 11, 14, 0xc4bba6, 0x5f5a52, 3), 118, 184, 0, 18, 7, 11.5);
         place(abBlock(24, 7.5, 15, 0xd0c8b2, 0x74553a, 2), 208, 64, -Math.PI / 2, 12, 7.5, 8);
-        textPanel(worldGroup, '軍人服務社', 208, 6.4, 76.4, 11, 2.2, 0, '#f3e9c8', '#5d2a22');
-        slab(168, 112, 46, 38, micro(14, 0x83857c, 0.95), 0.17);
-        [[154, 100, 1.57], [154, 112, 1.57], [154, 124, 1.57],
-         [182, 100, -1.57], [182, 112, -1.57]].forEach(function (p, i) {
-          var tr = buildTruck(i % 2 ? 'CARGO' : 'TANKER', '');
-          tr.position.set(p[0], 0, p[1]); tr.rotation.y = p[2];
-          worldGroup.add(tr);
-          abCollide(p[0], p[1], 1.6, 4.6, 3.6, p[2]);
-        });
-        lampRow(148, 94, 188, 94, 3);
+        textPanel(worldGroup, '军人服务社', 208, 6.4, 76.4, 11, 2.2, 0, '#f3e9c8', '#5d2a22');
+        slab(194, 110, 40, 38, micro(14, 0x83857c, 0.95), 0.17);
+        /* parking trucks are registered targets (spawnAirbaseTargets) */
+        lampRow(178, 94, 210, 94, 3);
         lampRow(-166, 188, -134, 188, 3); lampRow(100, 196, 136, 196, 3);
 
         /* ===== villages outside the fence (west + south) ===== */
@@ -9409,7 +9665,7 @@ function portableDisplay(){
         }
 
         /* ===== north district ===== */
-        /* 維修機庫 (28,-202) front +z, door channel x 13..43 kept clear */
+        /* 维修机库 (28,-202) front +z, door channel x 13..43 kept clear */
         scaffold(28, -202, 0, -22, 22.5);
         towTractor(28, -202, 0, -25, 26);
         crates(28, -202, 0, 21, 21.5, 5);                       // engine crates
@@ -9418,12 +9674,12 @@ function portableDisplay(){
         collideAt(28, -202, 0, 25.5, 21.5, 1.8, 1.0, 2.3);
         gpuCart(28, -202, 0, 18.5, 25.5);
         chocks(28, -202, 0, -18, 21);
-        /* 航材倉庫 north (82,-204) front +z */
+        /* 航材仓库 north (82,-204) front +z */
         forklift(82, -204, 0, -11, 16.5);
         pallets(82, -204, 0, 2, 15.5, 3);
-        parkedTruck('CARGO', 96, -183, Math.PI / 2);
+        /* cargo truck here is a registered target */
         crates(82, -204, 0, -15.5, 15, 4);
-        /* 鍋爐房 (14,-252) front +z; coal pile already east side */
+        /* 锅炉房 (14,-252) front +z; coal pile already east side */
         bx(concKit, 14, -252, 0, -11, 0.5, 13.5, 5.5, 1.0, 3.2, 0x9a968a);
         bx(camoKit, 14, -252, 0, -11, 1.55, 13.5, 4.6, 1.1, 2.6, 0x4c4f4a);
         collideAt(14, -252, 0, -11, 13.5, 2.9, 1.8, 2.2);      // ash cart bay
@@ -9435,19 +9691,19 @@ function portableDisplay(){
         crates(58, -252, 0, 9.5, 8.5, 4, 0xb0a184);
         bm(metalKit, 58, -252, 0, 0, 1.2, 8, 0, 15.5, 4.4, 0.3, 0x8b9094);
         /* 北辦公樓 (94,-246) door +z */
-        noticeBoard(94, -246, 0, -10.5, 10.5, '宣傳欄');
+        noticeBoard(94, -246, 0, -10.5, 10.5, '宣传栏');
         parkingBays(94, -246, 0, 2, 13.5, 3);
         smallCar(94, -246, 0, 3.6, 13.5, 0xd8d4c8);
         smallCar(94, -246, 0, 9.8, 13.5, 0x3c4145);
         sentryBox(94, -246, 0, 14.5, 10);
 
         /* ===== west district (front +x, ry=PI/2) ===== */
-        /* 裝備倉庫 (-168,140) */
+        /* 装备仓库 (-168,140) */
         forklift(-168, 140, Math.PI / 2, -10, 18.2);
         pallets(-168, 140, Math.PI / 2, 4, 18.2, 3);
         crates(-168, 140, Math.PI / 2, 11.5, 17.8, 4);
-        /* 車輛維修廠 (-168,86) */
-        parkedTruck('CARGO', -150.5, 70, 0);
+        /* 车辆维修厂 (-168,86) */
+        /* cargo truck here is a registered target */
         tyreStack(-168, 86, Math.PI / 2, -15, 16.5, 6);
         bx(kit, -168, 86, Math.PI / 2, -8, 0.65, 16.2, 3.2, 1.3, 1.2, 0xa83226);
         bx(kit, -168, 86, Math.PI / 2, -8, 1.42, 16.2, 3.4, 0.24, 1.4, 0x565c54);
@@ -9455,21 +9711,21 @@ function portableDisplay(){
         drums(-168, 86, Math.PI / 2, 12, 16.2, 5, 0x3c4145);
         bm(metalKit, -168, 86, Math.PI / 2, 6, 0.2, 17.5, 6, 3.4, 15.2, 0.16, 0xd8a028);
         bx(kit, -168, 86, Math.PI / 2, 6, 3.55, 15.0, 1.4, 0.5, 1.0, 0xd8a028);
-        /* 被裝倉庫 (-168,28) */
+        /* 被装仓库 (-168,28) */
         pallets(-168, 28, Math.PI / 2, -8, 19, 3);
         crates(-168, 28, Math.PI / 2, 7, 18.5, 6, 0x707a68);
         forklift(-168, 28, Math.PI / 2, 12.5, 18.5);
         /* 西營舍 (-168,-30) */
         laundry(-168, -30, Math.PI / 2, -11, 11.5);
         bikes(-168, -30, Math.PI / 2, 6, 10.8, 5);
-        noticeBoard(-168, -30, Math.PI / 2, 13.5, 10.5, '宣傳欄');
-        /* 油料倉庫 (-168,-88) */
+        noticeBoard(-168, -30, Math.PI / 2, 13.5, 10.5, '宣传栏');
+        /* 油料仓库 (-168,-88) */
         drums(-168, -88, Math.PI / 2, -10, 19.5, 9, 0x5d6b4a);
         drums(-168, -88, Math.PI / 2, 2, 19.5, 6, 0x8a6a3a);
         firePoint(-168, -88, Math.PI / 2, 9.5, 19.2);
-        warnSign(-168, -88, Math.PI / 2, 0, 20.2, '嚴禁煙火');
+        warnSign(-168, -88, Math.PI / 2, 0, 20.2, '严禁烟火');
         bx(metalKit, -168, -88, Math.PI / 2, -3.5, 0.8, 19.2, 1.6, 1.6, 0.5, 0xa83226);
-        /* 地面裝備庫 (-168,-146) */
+        /* 地面装备库 (-168,-146) */
         gpuCart(-168, -146, Math.PI / 2, -12, 17);
         towTractor(-168, -146, Math.PI / 2, -5, 17.5);
         chocks(-168, -146, Math.PI / 2, 4, 16);
@@ -9477,40 +9733,40 @@ function portableDisplay(){
         crates(-168, -146, Math.PI / 2, 15.5, 16, 3);
 
         /* ===== east district (front -x, ry=-PI/2) ===== */
-        /* 航材倉庫 east (206,-122) */
+        /* 航材仓库 east (206,-122) */
         forklift(206, -122, -Math.PI / 2, -14, 24.2);
         pallets(206, -122, -Math.PI / 2, 2, 24.2, 3);
         crates(206, -122, -Math.PI / 2, 12, 23.8, 5);
-        parkedTruck('CARGO', 176, -104, 0);
-        /* 裝備倉庫 east (206,-62) */
+        /* cargo truck here is a registered target */
+        /* 装备仓库 east (206,-62) */
         pallets(206, -62, -Math.PI / 2, -10, 22.2, 3);
         forklift(206, -62, -Math.PI / 2, 6, 22.8);
         crates(206, -62, -Math.PI / 2, 13, 21.8, 4);
-        /* 變電站 (206,6) front +z */
-        warnSign(206, 6, 0, -9, 15.5, '高壓危險');
+        /* 变电站 (206,6) front +z */
+        warnSign(206, 6, 0, -9, 15.5, '高压危险');
         firePoint(206, 6, 0, 10.5, 14.5);
         drums(206, 6, 0, 5.5, 14.8, 3, 0x3c4145);
         bx(kit, 206, 6, 0, -3, 1.15, 15, 2.6, 2.3, 2.6, 0x6b5a3e);
         bm(metalKit, 206, 6, 0, -3, 2.3, 15, -3, 0.4, 12.6, 0.09, 0x2c2f2c);
         collideAt(206, 6, 0, -3, 15, 1.5, 1.5, 2.4);            // cable drum
         /* 東辦公樓 (208,122) front -x */
-        noticeBoard(208, 122, -Math.PI / 2, -9, 10.5, '宣傳欄');
+        noticeBoard(208, 122, -Math.PI / 2, -9, 10.5, '宣传栏');
         parkingBays(208, 122, -Math.PI / 2, 0, 13.5, 3);
         smallCar(208, 122, -Math.PI / 2, 1.6, 13.5, 0x8a9a7c);
         sentryBox(208, 122, -Math.PI / 2, 11, 10);
-        /* 軍人服務社 (208,64) front -x */
+        /* 军人服务社 (208,64) front -x */
         tables(208, 64, -Math.PI / 2, -6, 12.5, 3);
         bx(kit, 208, 64, -Math.PI / 2, 7.5, 1.0, 10.8, 1.3, 2.0, 0.9, 0xc22e22);
         bx(lampKit, 208, 64, -Math.PI / 2, 7.5, 1.35, 11.28, 0.95, 1.1, 0.06, 0xfff3cf);
         drums(208, 64, -Math.PI / 2, 10, 11, 3, 0x8a8f88);
-        noticeBoard(208, 64, -Math.PI / 2, -11.5, 10.8, '服務社');
+        noticeBoard(208, 64, -Math.PI / 2, -11.5, 10.8, '服务社');
 
         /* ===== south camp ===== */
         /* 營舍 x4 (door +z each) */
         [[8, 152], [128, 152], [-146, 176], [118, 184]].forEach(function (b, i) {
           laundry(b[0], b[1], 0, -12.5, 11.5);
           bikes(b[0], b[1], 0, 7.5, 10.6, 5);
-          noticeBoard(b[0], b[1], 0, 14.5, 10.5, '宣傳欄');
+          noticeBoard(b[0], b[1], 0, 14.5, 10.5, '宣传栏');
           if (i === 0 || i === 3) basketball(b[0], b[1], 0, 24, 13);
         });
         /* 餐廳 (68,178) door +z */
@@ -9518,11 +9774,11 @@ function portableDisplay(){
         drums(68, 178, 0, 9.5, 11.5, 4, 0x9aa6b4);
         bx(metalKit, 68, 178, 0, 12.5, 0.75, 11.2, 0.9, 1.5, 0.9, 0xc9ccca);
         bx(metalKit, 68, 178, 0, 13.7, 0.75, 11.2, 0.9, 1.5, 0.9, 0xc9ccca);
-        noticeBoard(68, 178, 0, -14.5, 11, '今日菜單');
-        /* 基地指揮大樓 (68,140) front +z, plaza to the north */
+        noticeBoard(68, 178, 0, -14.5, 11, '今日菜单');
+        /* 基地指挥大楼 (68,140) front +z, plaza to the north */
         sentryBox(68, 140, 0, -17, 12.5);
         sentryBox(68, 140, 0, 17, 12.5);
-        noticeBoard(68, 140, 0, -11, 12, '宣傳欄');
+        noticeBoard(68, 140, 0, -11, 12, '宣传栏');
         parkingBays(68, 140, 0, 6, 15.5, 3);
         smallCar(68, 140, 0, 7.6, 15.5, 0x2c3438);
         smallCar(68, 140, 0, 13.8, 15.5, 0xd8d4c8);
@@ -9536,7 +9792,7 @@ function portableDisplay(){
         bx(kit, -4, 102, 0, 8.5, 2.32, 6.5, 1.8, 0.14, 1.4, 0x565c54);
         smallCar(-4, 102, 0.3, 9, 13.5, 0x5d6b4a);
         crates(-4, 102, 0, 7.5, -5.5, 3);
-        /* 航空燃油庫 (172,162): valve manifold, fire point, signs
+        /* 航空燃油库 (172,162): valve manifold, fire point, signs
            outside the south bund wall */
         bx(metalKit, 172, 162, 0, -8, 0.9, 19.5, 4.6, 1.0, 1.4, 0x7d8478);
         [-9.6, -8, -6.4].forEach(function (ox) {
@@ -9546,9 +9802,9 @@ function portableDisplay(){
         bm(metalKit, 172, 162, 0, -8, 0.9, 18.8, -8, 0.9, 14.8, 0.3, 0x7d8478);
         collideAt(172, 162, 0, -8, 19.5, 2.5, 1.0, 2.2);
         firePoint(172, 162, 0, 6, 19.2);
-        warnSign(172, 162, 0, 13, 20, '嚴禁煙火');
+        warnSign(172, 162, 0, 13, 20, '严禁烟火');
         drums(172, 162, 0, 16.5, 18.5, 4, 0x8a6a3a);
-        /* 彈藥庫 (186,-218): extra missile crates, sentry, lightning
+        /* 弹药库 (186,-218): extra missile crates, sentry, lightning
            rod, warning sign south of the berm */
         for (var mc = 0; mc < 5; mc++)
           bx(camoKit, 186, -218, 0, -13 + mc * 4.4, 0.45, 16.5, 3.6, 0.85, 0.95, 0x5d6b4a);
@@ -9556,18 +9812,18 @@ function portableDisplay(){
           bx(camoKit, 186, -218, 0, -9 + mc2 * 4.4, 1.32, 16.5, 3.6, 0.85, 0.95, 0x707a68);
         collideAt(186, -218, 0, -4, 16.5, 11, 0.8, 1.8);
         sentryBox(186, -218, 0, 17.5, 15.5);
-        warnSign(186, -218, 0, 11, 17.5, '彈藥重地');
+        warnSign(186, -218, 0, 11, 17.5, '弹药重地');
         var rodP = L(186, -218, 0, 24, -13);
         metalKit.tube(rodP[0], 9, rodP[1], 0.09, 18, 0x8a8f88);
         lampKit.tube(rodP[0], 18.3, rodP[1], 0.22, 0.5, 0xff5544);
         abCollide(rodP[0], rodP[1], 0.35, 0.35, 18.5, 0);
-        /* 警戒雷達站 (-162,-242): generator cart + cable drums */
+        /* 警戒雷达站 (-162,-242): generator cart + cable drums */
         bx(camoKit, -162, -242, 0.6, 9.5, 0.95, 6.5, 3.6, 1.7, 1.9, 0x5d6b4a);
         bx(kit, -162, -242, 0.6, 9.5, 1.95, 6.5, 3.2, 0.3, 1.6, 0x3c4145);
         collideAt(-162, -242, 0.6, 9.5, 6.5, 2.0, 1.2, 2.2);
         drums(-162, -242, 0.6, -8.5, 6.8, 4, 0x3c4145);
         crates(-162, -242, 0.6, 13.5, 3.5, 3);
-        /* 機堡 x6: GPU cart + chocks + fire point on the flank,
+        /* 机堡 x6: GPU cart + chocks + fire point on the flank,
            door channel (z +-7.8) kept clear */
         [-175, -115, -55, 5, 65, 125].forEach(function (z, i) {
           gpuCart(150, z, -Math.PI / 2, 10.8, 19.5);
@@ -9697,20 +9953,9 @@ function portableDisplay(){
         worldGroup.add(poleG);
         windFlags.push({ mesh: flag, root: poleG, ph: 1.3 });
         abCollide(68, 108, 0.5, 0.5, 19, 0);
-        /* water tower + antenna farm */
-        var wt = new THREE.Group(); wt.position.set(-8, 0, 186);
-        for (var wi = 0; wi < 4; wi++) {
-          var wa = wi / 4 * Math.PI * 2 + 0.78;
-          beamBetween(wt, Math.sin(wa) * 3.4, 0, Math.cos(wa) * 3.4,
-                      Math.sin(wa) * 2.2, 15, Math.cos(wa) * 2.2, 0.17, bMat(0x6d7268, 0.6, 0.5));
-        }
-        var wtTank = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(4.3, 4.3, 5.4, 18),
-          micro(9, 0xaeb4ae, 0.55)));
-        wtTank.position.y = 17.8; wt.add(wtTank);
-        var wtRoof = shadowed(new THREE.Mesh(new THREE.ConeGeometry(4.7, 1.9, 18),
-          micro(13, 0x70766e, 0.7)));
-        wtRoof.position.y = 21.4; wt.add(wtRoof);
-        worldGroup.add(wt); abCollide(-8, 186, 4.4, 4.4, 22, 0);
+        /* 水塔 (-8,186) is a destructible target now — spawned by
+           spawnAirbaseTargets via buildWaterTower(), not scenery.
+           Antenna farm below stays scenery. */
         [[196, 96, 30], [206, 78, 24], [188, 74, 20]].forEach(function (m) {
           var mast = new THREE.Group(); mast.position.set(m[0], 0, m[1]);
           bCyl(mast, 0.09, 0.3, m[2], 6, 0, m[2] / 2, 0, bMat(0x7d8478, 0.55, 0.6));
@@ -9741,7 +9986,72 @@ function portableDisplay(){
         var guard = abBlock(6.5, 3.6, 5.5, 0xcac2ae, 0x5f5a52, 1);
         guard.position.set(15, 0, 200); worldGroup.add(guard);
         abCollide(15, 200, 3.3, 2.8, 4.1, 0);
-        textPanel(worldGroup, '空軍基地', 0, 5.6, 205.4, 13, 2.6, 0, '#f3e9c8', '#7a1a1a');
+        textPanel(worldGroup, '空军基地', 0, 5.6, 205.4, 13, 2.6, 0, '#f3e9c8', '#7a1a1a');
+
+        /* PLA spirit slogans: red banners on facades + propaganda
+           boards on posts. Canvas textures (red field, gold border,
+           white bold Simplified text); the plaza board carries the
+           八一 flag motif. All clear of runway/taxiway/targets. */
+        function sloganTex(text, flagMotif) {
+          var cw = Math.max(640, text.length * 120);
+          return abCanvas(cw, 160, function (g, w, h) {
+            g.fillStyle = '#b01e14'; g.fillRect(0, 0, w, h);
+            abNoise(g, w, h, 320, ['#9c180f', '#c2261a'], 0.3, 7);
+            g.strokeStyle = '#f7d117'; g.lineWidth = 6;
+            g.strokeRect(10, 10, w - 20, h - 20);
+            var tx = w / 2, maxW = w - 80;
+            if (flagMotif) {
+              g.fillStyle = '#f7d117';
+              g.beginPath();
+              for (var i = 0; i < 10; i++) {
+                var a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? 21 : 52;
+                var px = 96 + Math.cos(a) * r, py = h / 2 + Math.sin(a) * r;
+                if (i === 0) g.moveTo(px, py); else g.lineTo(px, py);
+              }
+              g.closePath(); g.fill();
+              g.font = '900 76px Arial, sans-serif'; g.textAlign = 'left';
+              g.textBaseline = 'middle'; g.fillText('81', 158, h / 2 + 4);
+              tx = (w + 270) / 2; maxW = w - 330;
+            }
+            g.fillStyle = '#ffffff';
+            g.font = '900 94px "Microsoft YaHei", "PingFang SC", Arial, sans-serif';
+            g.textAlign = 'center'; g.textBaseline = 'middle';
+            g.fillText(text, tx, h / 2 + 5, maxW);
+          });
+        }
+        function sloganBoard(text, x, y, z, w, h, ry, posts, flagMotif) {
+          kit.box(x, y, z, w + 0.35, h + 0.35, 0.18, 0x7a1610, ry);
+          var m = new THREE.Mesh(new THREE.PlaneGeometry(w, h),
+            new THREE.MeshBasicMaterial({ map: sloganTex(text, flagMotif),
+              side: THREE.DoubleSide }));
+          m.position.set(x + Math.sin(ry) * 0.12, y, z + Math.cos(ry) * 0.12);
+          m.rotation.y = ry; worldGroup.add(m);
+          if (posts) {
+            var ph = y - h / 2;
+            [-1, 1].forEach(function (sd) {
+              metalKit.tube(x + Math.cos(ry) * sd * (w / 2 - 1.2), ph / 2,
+                z - Math.sin(ry) * sd * (w / 2 - 1.2), 0.15, ph, 0x6d7268);
+            });
+            abCollide(x, z, w / 2, 0.45, y + h / 2, ry);
+          }
+        }
+        /* gate banner under the base sign */
+        sloganBoard('听党指挥 能打胜仗 作风优良', 0, 3.55, 205.4, 17, 1.7, 0);
+        /* HQ facade (68,140 front z=147.5) */
+        sloganBoard('绝对忠诚 绝对纯洁 绝对可靠', 68, 12.6, 147.75, 31, 2.3, 0);
+        sloganBoard('为人民服务', 68, 9.7, 147.75, 15, 1.9, 0);
+        /* billboards facing the apron, between shelter tongues */
+        sloganBoard('首战用我 用我必胜', 100, 4.2, -25, 20, 3.2, -Math.PI / 2, true);
+        sloganBoard('备战打仗 练为战', 100, 4.2, 95, 17, 3.0, -Math.PI / 2, true);
+        /* barracks + mess facades */
+        sloganBoard('保家卫国', 8, 9.2, 159.25, 18, 1.9, 0);
+        sloganBoard('严守纪律', 68, 6.1, 186.25, 14, 1.8, 0);
+        /* flag plaza propaganda board (八一 motif) */
+        sloganBoard('军旗永向党', 68, 3.4, 94, 17, 4.2, 0, true, true);
+        /* perimeter road boards */
+        sloganBoard('敢打必胜', -186, 3.6, 60, 15, 2.8, Math.PI / 2, true);
+        sloganBoard('向战而行', 150, 3.6, 190, 15, 2.8, 0, true);
+        sloganBoard('能打仗 打胜仗', 230, 3.6, -160, 17, 2.8, -Math.PI / 2, true);
         kit.box(-7.6, 2.8, 205.4, 0.45, 5.6, 0.45, 0x8a8f88);
         kit.box(7.6, 2.8, 205.4, 0.45, 5.6, 0.45, 0x8a8f88);
         /* perimeter road + base roads */
@@ -9801,7 +10111,7 @@ function portableDisplay(){
         lampKit.end(0, 1.9, true); grassKit.end(320); camoKit.end(280);
       }
 
-      /* ---- airbase order of battle (30 targets) ---- */
+      /* ---- airbase order of battle (43 targets) ---- */
       function spawnAirbaseTargets() {
         airbaseColliders.length = abSceneryColliders;   // drop last spawn's target boxes
         function jet(kind, label, x, z, heading, radius) {
@@ -9817,18 +10127,28 @@ function portableDisplay(){
           return t;
         }
         /* J-20s inside open shelters, nose to the door */
-        jet('J20', '殲-20 隱形戰機（機堡內）', 147.5, -55, -Math.PI / 2, 8);
-        jet('J20', '殲-20 隱形戰機（機堡內）', 147.5, 65, -Math.PI / 2, 8);
+        jet('J20', '歼-20 隐形战机（机堡内）', 147.5, -55, -Math.PI / 2, 8);
+        jet('J20', '歼-20 隐形战机（机堡内）', 147.5, 65, -Math.PI / 2, 8);
         /* apron fighters, nose west */
-        jet('J10', '殲-10C 戰機', 22, -84, -Math.PI / 2, 7);
-        jet('J10', '殲-10C 戰機', 22, -42, -Math.PI / 2, 7);
-        jet('J16', '殲-16 戰機', 26, 2, -Math.PI / 2, 8);
-        jet('J16', '殲-16 戰機', 26, 44, -Math.PI / 2, 8);
+        jet('J10', '歼-10C 战机', 22, -84, -Math.PI / 2, 7);
+        jet('J10', '歼-10C 战机', 22, -42, -Math.PI / 2, 7);
+        jet('J16', '歼-16 战机', 26, 2, -Math.PI / 2, 8);
+        jet('J16', '歼-16 战机', 26, 44, -Math.PI / 2, 8);
         base(buildTower(), '塔台', -4, 102, 0.3, 8, 4.8, 4.8, 25);
-        base(buildRadar(), '警戒雷達站', -162, -242, 0.6, 8, 6, 4.5, 14);
-        base(abBlock(42, 15, 18, 0xd2c9b4, 0x6d4a3a, 4), '基地指揮大樓', 68, 140, 0, 12, 21, 9, 15.5);
-        base(buildFuelFarm(), '航空燃油庫', 172, 162, 0, 14, 19, 15, 10.5);
-        base(buildAmmoDepot(), '彈藥庫', 186, -218, 0, 13, 20, 11, 7);
+        base(buildRadar(), '警戒雷达站', -162, -242, 0.6, 8, 6, 4.5, 14);
+        base(abBlock(42, 15, 18, 0xd2c9b4, 0x6d4a3a, 4), '基地指挥大楼', 68, 140, 0, 12, 21, 9, 15.5);
+        base(buildFuelFarm(), '航空燃油库', 172, 162, 0, 14, 19, 15, 10.5);
+        base(buildAmmoDepot(), '弹药库', 186, -218, 0, 13, 20, 11, 7);
+        base(buildSubstation(), '变电站', 206, 6, 0, 13, 15, 12, 17);
+        /* former scenery facilities, now destructible (P2 logistics,
+           water tower P3): oil warehouse, boiler house + chimney,
+           maintenance hangar, water tower */
+        base(buildOilWarehouse(), '油料仓库', -168, -88, Math.PI / 2, 15, 13.5, 17, 13);
+        base(buildBoilerHouse(), '锅炉房', 14, -252, 0, 17, 16, 9.5, 15);
+        abCollide(-7, -255, 2.8, 2.8, 38, 0);          // chimney
+        base(buildMaintHangar(), '维修机库', 28, -202, 0, 20, 29, 18.5, 19);
+        var wtT = base(buildWaterTower(), '水塔', -8, 186, 0, 8, 4.4, 4.4, 22);
+        wtT.prio = 3; wtT.pos.y = wtT.baseY + 16.5;
         /* Layered air defence: HQ-16 battery (3 launchers + command
            radar) covering both runway ends, 4x PGZ-09 along the strip,
            a gun-missile CIWS at the south threshold and 3 MANPADS
@@ -9839,32 +10159,43 @@ function portableDisplay(){
           if (cw) abCollide(x, z, cw, cd, ch, heading);
           return t;
         }
-        aa(buildSAM('紅旗-16 防空飛彈車'), '紅旗-16 防空飛彈車', 148, -262, -2.6, 7, 2.3, 2.2, 5.6, 7);
-        aa(buildSAM('紅旗-16 防空飛彈車'), '紅旗-16 防空飛彈車', 116, -264, -2.2, 7, 2.3, 2.2, 5.6, 7);
-        aa(buildSAM('紅旗-16 防空飛彈車'), '紅旗-16 防空飛彈車', -152, -272, 2.7, 7, 2.3, 2.2, 5.6, 7);
-        base(buildSAMCmd('紅旗-16 防空指揮車'), '紅旗-16 防空指揮車', 133, -238, -2.4, 7, 2.2, 5.6, 10);
-        aa(buildPGZ('PGZ-09 自行高砲'), 'PGZ-09 自行高砲', -128, 42, 1.2, 4.8, 1);
-        aa(buildPGZ('PGZ-09 自行高砲'), 'PGZ-09 自行高砲', 104, -152, -1.9, 4.8, 1);
-        aa(buildPGZ('PGZ-09 自行高砲'), 'PGZ-09 自行高砲', -130, -150, 0.7, 4.8, 1);
-        aa(buildPGZ('PGZ-09 自行高砲'), 'PGZ-09 自行高砲', 104, 78, -2.4, 4.8, 1);
-        aa(buildCIWS('彈砲合一近防車'), '彈砲合一近防車', -16, -232, 2.9, 6, 0.8, 2.2, 5.6, 5);
+        aa(buildSAM('红旗-16 防空导弹车'), '红旗-16 防空导弹车', 148, -262, -2.6, 7, 2.3, 2.2, 5.6, 7);
+        aa(buildSAM('红旗-16 防空导弹车'), '红旗-16 防空导弹车', 116, -264, -2.2, 7, 2.3, 2.2, 5.6, 7);
+        aa(buildSAM('红旗-16 防空导弹车'), '红旗-16 防空导弹车', -152, -272, 2.7, 7, 2.3, 2.2, 5.6, 7);
+        base(buildSAMCmd('红旗-16 防空指挥车'), '红旗-16 防空指挥车', 133, -238, -2.4, 7, 2.2, 5.6, 10);
+        aa(buildPGZ('PGZ-09 自行高炮'), 'PGZ-09 自行高炮', -128, 42, 1.2, 4.8, 1);
+        aa(buildPGZ('PGZ-09 自行高炮'), 'PGZ-09 自行高炮', 104, -152, -1.9, 4.8, 1);
+        aa(buildPGZ('PGZ-09 自行高炮'), 'PGZ-09 自行高炮', -130, -150, 0.7, 4.8, 1);
+        aa(buildPGZ('PGZ-09 自行高炮'), 'PGZ-09 自行高炮', 104, 78, -2.4, 4.8, 1);
+        aa(buildCIWS('弹炮合一近防车'), '弹炮合一近防车', -16, -232, 2.9, 6, 0.8, 2.2, 5.6, 5);
         [[-112, -58, 1.4], [-14, -186, -0.7], [-14, 132, 2.8]].forEach(function (m) {
-          var mp = registerTarget(buildMANPADS('便攜防空飛彈組'), m[0], m[1],
-            'BUNKER', '便攜防空飛彈組', 4.2, 0, m[2]);
+          var mp = registerTarget(buildMANPADS('便携防空导弹组'), m[0], m[1],
+            'BUNKER', '便携防空导弹组', 4.2, 0, m[2]);
           mp.fireCd = 3 + Math.random() * 4; mp.aaSlow = 1.7;
           abCollide(m[0], m[1], 3.4, 3.4, 1.7, m[2]);
         });
-        base(buildTruck('TANKER', '航空油罐車'), '航空油罐車', 58, -102, 1.57, 5.5, 1.6, 4.6, 3.6);
-        base(buildTruck('TANKER', '航空油罐車'), '航空油罐車', 74, 56, 1.57, 5.5, 1.6, 4.6, 3.6);
-        base(buildTruck('CARGO', '軍用卡車'), '軍用卡車', 100, 92, -0.5, 5.5, 1.6, 4.6, 3.4);
-        var inf1 = registerTarget(buildInfantry('基地警衛班'), 6, 188, 'INF',
-          '基地警衛班', 3.4, 0.65, 2.8);
-        var inf2 = registerTarget(buildInfantry('停機坪警衛班'), 64, -18, 'INF',
-          '停機坪警衛班', 3.4, 0.65, 0.6);
-        registerTarget(buildTank('99A式主戰坦克'), -26, 182, 'TANK',
-          '99A式主戰坦克', 5.2, 0, 0.9);
-        registerTarget(buildAPC('08式步兵戰車'), 112, 96, 'APC',
-          '08式步兵戰車', 4.6, 0, -2.2);
+        base(buildTruck('TANKER', '航空油罐车'), '航空油罐车', 58, -102, 1.57, 5.5, 1.6, 4.6, 3.6);
+        base(buildTruck('TANKER', '航空油罐车'), '航空油罐车', 74, 56, 1.57, 5.5, 1.6, 4.6, 3.6);
+        base(buildTruck('CARGO', '军用卡车'), '军用卡车', 100, 92, -0.5, 5.5, 1.6, 4.6, 3.4);
+        /* former scenery trucks, now destructible: east parking row
+           beside the shelter line (clear of doors/markers), warehouse,
+           west camp and east fence cargo trucks */
+        base(buildTruck('TANKER', '航空油罐车'), '航空油罐车', 186, 98, 1.57, 5.5, 1.6, 4.6, 3.6);
+        base(buildTruck('CARGO', '军用卡车'), '军用卡车', 186, 110, 1.57, 5.5, 1.6, 4.6, 3.4);
+        base(buildTruck('TANKER', '航空油罐车'), '航空油罐车', 186, 122, 1.57, 5.5, 1.6, 4.6, 3.6);
+        base(buildTruck('CARGO', '军用卡车'), '军用卡车', 202, 104, -1.57, 5.5, 1.6, 4.6, 3.4);
+        base(buildTruck('TANKER', '航空油罐车'), '航空油罐车', 202, 116, -1.57, 5.5, 1.6, 4.6, 3.6);
+        base(buildTruck('CARGO', '军用卡车'), '军用卡车', 96, -183, 1.57, 5.5, 1.6, 4.6, 3.4);
+        base(buildTruck('CARGO', '军用卡车'), '军用卡车', -150.5, 70, 0, 5.5, 1.6, 4.6, 3.4);
+        base(buildTruck('CARGO', '军用卡车'), '军用卡车', 188, -104, 0, 5.5, 1.6, 4.6, 3.4);
+        var inf1 = registerTarget(buildInfantry('基地警卫班'), 6, 188, 'INF',
+          '基地警卫班', 3.4, 0.65, 2.8);
+        var inf2 = registerTarget(buildInfantry('停机坪警卫班'), 64, -18, 'INF',
+          '停机坪警卫班', 3.4, 0.65, 0.6);
+        registerTarget(buildTank('99A式主战坦克'), -26, 182, 'TANK',
+          '99A式主战坦克', 5.2, 0, 0.9);
+        registerTarget(buildAPC('08式步兵战车'), 112, 96, 'APC',
+          '08式步兵战车', 4.6, 0, -2.2);
       }
 
       /* Rebuild the whole visible world for the selected map and
@@ -9895,7 +10226,13 @@ function portableDisplay(){
         }
         var mp = MAPS[state.map];
         scene.fog.color.setHex(mp.fog);
-        scene.fog.near=mp.fogNear*.55; scene.fog.far=mp.fogFar*.85;
+        /* Fog pushed well out: at bomber altitude the slant range to
+           a ground target is 250-500 m, and the old .55/.85 scaling
+           (AIRBASE 143/1148 m) washed the ground out by 11-36%
+           there, blurring aim. 1.05/1.55 (AIRBASE 273/2092 m) keeps
+           the horizon hazy but ground contrast ~93-100% in that
+           band. Low flight keeps a clear near field too. */
+        scene.fog.near=mp.fogNear*1.05; scene.fog.far=mp.fogFar*1.55;
         var phi2 = THREE.MathUtils.degToRad(90 - mp.sunElev);
         var theta2 = THREE.MathUtils.degToRad(mp.sunAzim);
         sunDir.setFromSphericalCoords(1, phi2, theta2);
@@ -10180,6 +10517,59 @@ function portableDisplay(){
         });
         return best ? { t: best, d: bd, tier: tier } : null;
       }
+      /* Hit boxes in target-local space (ox/oz offset, hw/hd half
+         extents, h height). Buildings declare w/d/h (or explicit
+         hitBoxes for multi-part sites like the substation / boiler
+         house); vehicles and jets get model-sized defaults. Impact
+         and blast checks measure distance to the BOX, not just to
+         the centre — hitting a building's side wall or roof edge
+         used to detonate the drone yet miss the kill because the
+         centre-distance radius was smaller than the building. */
+      function targetHitBoxes(group, type, label, radius) {
+        var ud = group.userData || {};
+        if (ud.hitBoxes) return ud.hitBoxes;
+        if (ud.w && ud.d) return [{ hw: ud.w / 2, hd: ud.d / 2, h: ud.h || 6 }];
+        var b = null;
+        if (type === 'JET') b = label.indexOf('歼-10') >= 0
+          ? { hw: 5.2, hd: 8.8, h: 5.6 } : { hw: 7.2, hd: 10.6, h: 6.2 };
+        else if (type === 'TANK') b = { hw: 2.1, hd: 6.6, h: 3.1 };
+        else if (type === 'APC') b = { hw: 1.9, hd: 4.8, h: 3.3 };
+        else if (type === 'INF') b = { hw: 3.4, hd: 3.4, h: 2.2 };
+        else if (type === 'ARTY') b = { hw: 3.6, hd: 6, h: 3.2 };
+        else if (type === 'BUNKER') b = label.indexOf('便携') >= 0
+          ? { hw: 3.4, hd: 3.4, h: 1.9 } : { hw: 4.4, hd: 3.8, h: 3 };
+        else if (type === 'AA') b = label.indexOf('PGZ') >= 0
+          ? { hw: 2.1, hd: 4.8, h: 4.4 }
+          : label.indexOf('弹炮') >= 0 ? { hw: 2.1, hd: 5.2, h: 4.8 }
+          : { hw: 3.2, hd: 4, h: 3.2 };
+        else if (type === 'HELI') b = { hw: 7.5, hd: 9.5, h: 5 };
+        else if (type === 'SHIP') b = { hw: radius * 0.45, hd: radius * 1.05, h: 9 };
+        else b = { hw: radius * 0.7, hd: radius * 0.7, h: 6 };
+        return [b];
+      }
+      /* Gap from a world point to the target's nearest hit box:
+         h = horizontal metres outside the footprint (0 = over/inside
+         it), v = metres above the roof or below the base. */
+      function targetBoxGap(t, pos) {
+        var dx = pos.x - t.mesh.position.x, dz = pos.z - t.mesh.position.z;
+        var cos = Math.cos(t.heading), sin = Math.sin(t.heading);
+        var lx = dx * cos - dz * sin, lz = dx * sin + dz * cos;
+        var baseY = t.mesh.position.y, best = null;
+        for (var i = 0; i < t.hitBoxes.length; i++) {
+          var b = t.hitBoxes[i];
+          var ex = Math.max(Math.abs(lx - (b.ox || 0)) - b.hw, 0);
+          var ez = Math.max(Math.abs(lz - (b.oz || 0)) - b.hd, 0);
+          var h = Math.hypot(ex, ez);
+          var yLo = baseY + (b.y0 != null ? b.y0 : -0.5);
+          var v = pos.y > baseY + b.h ? pos.y - baseY - b.h
+                : pos.y < yLo ? yLo - pos.y : 0;
+          if (!best || h + v < best.h + best.v) best = { h: h, v: v };
+        }
+        return best;
+      }
+      function isBuildingType(type) {
+        return type === 'BASE' || type === 'HOUSE' || type === 'BUNKER';
+      }
       function registerTarget(group, x, z, type, label, radius, patrolSpeed, heading) {
         var y = terrainH(x, z);
         group.position.set(x, y, z);
@@ -10188,6 +10578,7 @@ function portableDisplay(){
         var t = { mesh: group, pos: new THREE.Vector3(x, y + 1, z), type: type, label: label,
                   radius: radius, destroyed: false, heading: heading || 0, speed: patrolSpeed || 0,
                   baseY: y, phase: Math.random() * 6.3, fireCd: 3 + Math.random() * 6,
+                  hitBoxes: targetHitBoxes(group, type, label, radius),
                   prio: prioOf(type) };
         detailUnits(group,type);tWorld.models.set(group,farShape(group,type));targets.push(t);return t;
       }
@@ -10912,13 +11303,13 @@ function portableDisplay(){
           state.totalTargets = targets.length;
           return;
         }
-        var tankNames = ['T-72 主戰坦克', 'T-80 主戰坦克', 'T-64 主戰坦克', 'T-72B3 坦克', 'T-90 坦克'];
-        var apcNames = ['BTR-82A 裝甲車', 'BMP-2 步兵戰車', 'BTR-80 裝甲車', 'MT-LB 裝甲車'];
-        var infNames = ['步兵班 · 林地', '步兵班 · 道路旁', '步兵班 · 田野', '步兵班 · 河岸', '步兵班 · 村莊外圍'];
-        var artyNames = ['D-30 榴彈砲陣地', '2S1 自走砲陣地', 'Msta-B 砲陣地'];
-        var bunkerNames = ['機槍碉堡', '混凝土碉堡', '海岸碉堡'];
-        var aaNames = ['ZU-23-2 防空砲', 'ZPU-4 防空砲'];
-        var heliNames = ['Mi-24 攻擊直升機（停放）', 'Mi-8 運輸直升機（停放）'];
+        var tankNames = ['T-72 主战坦克', 'T-80 主战坦克', 'T-64 主战坦克', 'T-72B3 坦克', 'T-90 坦克'];
+        var apcNames = ['BTR-82A 装甲车', 'BMP-2 步兵战车', 'BTR-80 装甲车', 'MT-LB 装甲车'];
+        var infNames = ['步兵班 · 林地', '步兵班 · 道路旁', '步兵班 · 田野', '步兵班 · 河岸', '步兵班 · 村庄外围'];
+        var artyNames = ['D-30 榴弹炮阵地', '2S1 自行火炮阵地', 'Msta-B 炮阵地'];
+        var bunkerNames = ['机枪碉堡', '混凝土碉堡', '海岸碉堡'];
+        var aaNames = ['ZU-23-2 防空炮', 'ZPU-4 防空炮'];
+        var heliNames = ['Mi-24 攻击直升机（停放）', 'Mi-8 运输直升机（停放）'];
         /* Per-map order of battle: armour rules the plain, guns and
            bunkers hold the mountains and the beach, parked helicopters
            sit on dirt pads everywhere, and the coast adds ships. */
@@ -10932,7 +11323,7 @@ function portableDisplay(){
         var houseSpots = map === 'PLAIN' ? [[96, 8], [196, -118], [-168, 96], [-96, -236]]
                        : map === 'COAST' ? [[96, 8], [196, -118], [64, 152]]
                        :                   [[96, 8], [150, -118], [-118, 64]];
-        var houseNames = ['指揮所建築', '彈藥庫房', '通訊站建築', '補給倉庫'];
+        var houseNames = ['指挥所建筑', '弹药库房', '通信站建筑', '补给仓库'];
         var houseKinds = ['COMMAND', 'AMMO', 'COMMS', 'SUPPLY'];
         var houseRadii = [7.5, 7.5, 7.8, 8.2];
         for (i = 0; i < comp.house; i++) {
@@ -10974,9 +11365,9 @@ function portableDisplay(){
              craft beached bow-first, a patrol boat anchored off the
              beach, and a supply ship further out. */
           var shipDefs = [
-            { kind: 'LCU',    label: '登陸艇（擱淺灘頭）', x: -99,  z: 68 + Math.random() * 60,  heading: Math.PI / 2 + (Math.random() - 0.5) * 0.35, radius: 8 },
-            { kind: 'PATROL', label: '巡邏艇',             x: -152, z: -58 - Math.random() * 70, heading: (Math.random() < 0.5 ? 0.25 : Math.PI - 0.25), radius: 9.5 },
-            { kind: 'SUPPLY', label: '補給船',             x: -208, z: 118 + Math.random() * 70, heading: Math.PI + (Math.random() - 0.5) * 0.5, radius: 14 }
+            { kind: 'LCU',    label: '登陆艇（搁浅滩头）', x: -99,  z: 68 + Math.random() * 60,  heading: Math.PI / 2 + (Math.random() - 0.5) * 0.35, radius: 8 },
+            { kind: 'PATROL', label: '巡逻艇',             x: -152, z: -58 - Math.random() * 70, heading: (Math.random() < 0.5 ? 0.25 : Math.PI - 0.25), radius: 9.5 },
+            { kind: 'SUPPLY', label: '补给船',             x: -208, z: 118 + Math.random() * 70, heading: Math.PI + (Math.random() - 0.5) * 0.5, radius: 14 }
           ];
           shipDefs.forEach(function (sd) {
             var st = registerTarget(buildShip(sd.label, sd.kind), sd.x, sd.z,
@@ -11001,7 +11392,7 @@ function portableDisplay(){
         if (reinforcementSpawned) return;
         reinforcementSpawned = true;
         var cmd = null;
-        targets.forEach(function (t) { if (t.label === '指揮所建築') cmd = t; });
+        targets.forEach(function (t) { if (t.label === '指挥所建筑') cmd = t; });
         var cx = cmd ? cmd.pos.x : 96, cz = cmd ? cmd.pos.z : 8;
         var route = state.map === 'MOUNTAIN'
           ? [[0, -330], [0, -210], [0, -90], [18, -20], [55, 2], [cx - 14, cz + 4]]
@@ -11009,10 +11400,10 @@ function portableDisplay(){
         var defs = [
           { build: function () { return buildTank('增援坦克'); }, type: 'TANK',
             label: '增援坦克', radius: 5.2, back: 0 },
-          { build: function () { return buildAPC('增援裝甲車'); }, type: 'APC',
-            label: '增援裝甲車', radius: 4.6, back: 20 },
-          { build: function () { return buildAPC('增援裝甲車'); }, type: 'APC',
-            label: '增援裝甲車', radius: 4.6, back: 40 }
+          { build: function () { return buildAPC('增援装甲车'); }, type: 'APC',
+            label: '增援装甲车', radius: 4.6, back: 20 },
+          { build: function () { return buildAPC('增援装甲车'); }, type: 'APC',
+            label: '增援装甲车', radius: 4.6, back: 40 }
         ];
         defs.forEach(function (df) {
           var sx = route[0][0], sz = route[0][1];
@@ -11116,7 +11507,9 @@ function portableDisplay(){
         dust:      [[0.20, 0.165, 0.11], [0.17, 0.145, 0.10], [0.15, 0.13, 0.095]],
         dirt:      [[0.085, 0.060, 0.038], [0.070, 0.050, 0.032], [0.055, 0.042, 0.028]],
         blood:     [[0.190, 0.012, 0.010], [0.120, 0.007, 0.006], [0.055, 0.003, 0.003]],
-        bloodDrop: [[0.260, 0.018, 0.014], [0.160, 0.010, 0.008], [0.070, 0.004, 0.004]]
+        bloodDrop: [[0.260, 0.018, 0.014], [0.160, 0.010, 0.008], [0.070, 0.004, 0.004]],
+        steam:     [[0.62, 0.64, 0.65], [0.52, 0.54, 0.55], [0.42, 0.44, 0.45]],
+        waterMist: [[0.40, 0.50, 0.55], [0.36, 0.46, 0.51], [0.33, 0.42, 0.47]]
       };
       /* flags: 1 = bounce on ground, 2 = drift with wind */
       function emit(sys, x, y, z, vx, vy, vz, life, size, grow, pal, alpha, drag, grav, fadeIn, flags) {
@@ -11855,11 +12248,11 @@ function portableDisplay(){
         if (state.chain >= 3) unlockAch('chain3');
         if (state.chain >= 5) unlockAch('chain5');
         if (state.kills === 1 && t.prio === 1) unlockAch('p1first');
-        if (t.label === '通訊站建築') unlockAch('comms');
-        if (t.label === '彈藥庫房') unlockAch('ammo');
+        if (t.label === '通信站建筑') unlockAch('comms');
+        if (t.label === '弹药库房') unlockAch('ammo');
         if (drone.pos.y - terrainH(drone.pos.x, drone.pos.z) < 8) unlockAch('lowkill');
-        if (t.type !== 'INF') addSmolder(t.pos.x, t.mesh.position.y + 1.1, t.pos.z);
-        if (t.label === '指揮所建築') spawnReinforcements();
+        if (t.type !== 'INF' && t.label.indexOf('水塔') < 0) addSmolder(t.pos.x, t.mesh.position.y + 1.1, t.pos.z);
+        if (t.label === '指挥所建筑') spawnReinforcements();
         // Mission-complete flag: this was never set anywhere, so the
         // 任務完成 banner could never appear in either mission.
         if (state.totalTargets > 0 && state.kills >= state.totalTargets) {
@@ -12019,11 +12412,8 @@ function portableDisplay(){
           igniteFire(t.pos.x, baseY + hh * 0.66, t.pos.z, 2.6, 1.55, 48, true);     // interior, through roof
           igniteFire(t.pos.x + fx * 4.9, baseY + 2.7, t.pos.z + fz * 4.9, 1.25, 0.85, 34, true); // window fire
           igniteFire(t.pos.x, baseY + 0.4, t.pos.z, 3.4, 0.55, 30, true);           // rubble fire
-          if (t.label.indexOf('彈藥') >= 0) {
-            /* Ammo store: a delayed, bigger secondary detonation */
-            pendingBooms.push({ t: 1.05 + Math.random() * 0.5, x: t.pos.x, y: baseY + 2.4,
-              z: t.pos.z, scale: 2.1, jet: true, big: true });
-            scheduleCookoffs(t.pos.x, baseY + 2.6, t.pos.z, 4, 0, baseY + 3);
+          if (t.label.indexOf('弹药') >= 0) {
+            megaBoom(t, 'ammo');
           } else {
             scheduleCookoffs(t.pos.x, baseY + 2.6, t.pos.z, 1 + (Math.random() * 2 | 0), 0.25, baseY + 3);
           }
@@ -12215,12 +12605,24 @@ function portableDisplay(){
               0.7 + Math.random() * 1.5, 0.4 + Math.random() * 0.7, 0.7 + Math.random() * 1.5,
               Math.random() < 0.55 ? chunkMats.concrete : chunkMats.wood, 999, true);
           }
-          igniteFire(t.pos.x, baseY + bh * 0.55, t.pos.z, 2.8, 1.6, 48, true);
-          igniteFire(t.pos.x, baseY + 0.4, t.pos.z, 3.6, 0.55, 32, true);
-          if (t.label.indexOf('彈藥') >= 0 || t.label.indexOf('油') >= 0) {
-            pendingBooms.push({ t: 1.05 + Math.random() * 0.5, x: t.pos.x, y: baseY + 2.6,
-              z: t.pos.z, scale: 2.3, jet: true, big: true });
-            scheduleCookoffs(t.pos.x, baseY + 2.8, t.pos.z, 5, 0, baseY + 3.2);
+          if (t.label.indexOf('水塔') < 0) {
+            igniteFire(t.pos.x, baseY + bh * 0.55, t.pos.z, 2.8, 1.6, 48, true);
+            igniteFire(t.pos.x, baseY + 0.4, t.pos.z, 3.6, 0.55, 32, true);
+          }
+          if (t.label.indexOf('弹药') >= 0) {
+            megaBoom(t, 'ammo');
+          } else if (t.label.indexOf('变电') >= 0) {
+            megaBoom(t, 'electric');
+          } else if (t.label.indexOf('锅炉') >= 0) {
+            megaBoom(t, 'boiler');
+          } else if (t.label.indexOf('水塔') >= 0) {
+            megaBoom(t, 'water');
+          } else if (t.label.indexOf('维修机库') >= 0) {
+            megaBoom(t, 'hangar');
+          } else if (t.label.indexOf('油罐车') >= 0) {
+            megaBoom(t, 'tanker');
+          } else if (t.label.indexOf('燃油') >= 0 || t.label.indexOf('油') >= 0) {
+            megaBoom(t, 'fuelFarm');
           } else {
             scheduleCookoffs(t.pos.x, baseY + 2.6, t.pos.z, 1 + (Math.random() * 2 | 0), 0.25, baseY + 3);
           }
@@ -12334,12 +12736,22 @@ function portableDisplay(){
         var killed = [];
         targets.forEach(function (t) {
           if (t.destroyed) return;
-          var r = (t.type === 'HOUSE' || t.type === 'BUNKER' || t.type === 'ARTY' || t.type === 'BASE')
-            ? rHouse : rVehicle;
+          var building = (t.type === 'HOUSE' || t.type === 'BUNKER' ||
+                          t.type === 'ARTY' || t.type === 'BASE');
+          var r = building ? rHouse : rVehicle;
           r = Math.max(r, t.radius * 0.85);   // big hulls (ships) die to a hit anywhere along them
           var d = Math.hypot(t.pos.x - pos.x, t.pos.z - pos.z);
           var dy = Math.abs(t.pos.y - pos.y);
-          if (d < r && dy < r + 6) killed.push(t);
+          /* Box check: a blast on the wall/roof/edge of a big
+             building is a hit even when the centre is farther than
+             r (substation transformers, hangar corners). Margin is
+             the warhead's reach past the footprint — generous, but
+             a detonation well clear of the building still misses. */
+          var gap = targetBoxGap(t, pos);
+          var margin = building ? Math.max(3.2, r * 0.42)
+                                : Math.max(2.6, r * 0.36);
+          if ((d < r && dy < r + 6) ||
+              (gap.h <= margin && gap.v <= margin + 5)) killed.push(t);
         });
         killed.forEach(function (t) { markDestroyed(t); });
         return killed;
@@ -12932,7 +13344,7 @@ function portableDisplay(){
         drone.vel.set(0, 0, 0);
         drone.quat.identity(); // face -Z: from the pad at z=235 straight into the battlefield
         drone.angVel.set(0, 0, 0);
-        state.onPad = true; state.detonated = false; state.orbitCam = false; state.bdaCam = false;
+        state.onPad = true; state.detonated = false; state.orbitCam = false; state.bdaCam = false; state.fixedCam = null; state.camKick = 0; state.detT = 0;
         state.autoHover = false;
         gp.armed = false; // gamepad/RC throttle must visit the bottom before it is live again
         var hbR = document.getElementById('btnHover');
@@ -13012,6 +13424,102 @@ function portableDisplay(){
         if (navigator.vibrate) { try { navigator.vibrate([35, 60, 35]); } catch (err) {} }
         updateScoreBadges();
       }
+      /* Shelter-interior kill: fixed camera at the shelter mouth
+         looking in at the burning jet — orbiting outside only ever
+         shows the shelter shell. Shelter row sits at x=150 with the
+         door facing -x, jet nose at the door; camera stands off the
+         apron tongue, offset to one side, slow push-in only. */
+      function shelterJetOf(killed) {
+        for (var i = 0; i < (killed || []).length; i++) {
+          if (killed[i].type === 'JET' && killed[i].label.indexOf('机堡内') >= 0)
+            return killed[i];
+        }
+        return null;
+      }
+      function fixedShelterCam(jet) {
+        return {
+          cam: new THREE.Vector3(jet.pos.x - 31, 6.8, jet.pos.z + 5.2),
+          camEnd: new THREE.Vector3(jet.pos.x - 24.5, 5.6, jet.pos.z + 3.6),
+          focus: new THREE.Vector3(jet.pos.x + 2.5, 2.6, jet.pos.z)
+        };
+      }
+      /* Mega secondary for ammo / fuel targets: multi-wave cook-off
+         far beyond a normal building. Visual only — damage and
+         scoring already happened in markDestroyed. */
+      function megaBoom(t, kind) {
+        var baseY = t.mesh.position.y;
+        var waves = kind === 'ammo'
+          ? [[0.35, 2.6], [0.9, 3.3], [1.6, 2.5], [2.4, 1.9], [3.3, 1.4]]
+          : kind === 'fuelFarm'
+          ? [[0.3, 2.9], [1.0, 2.6], [1.9, 2.1], [2.9, 1.5]]
+          : kind === 'electric'
+          /* short-circuit flashes: quicker, smaller waves whose jet
+             spark fountains read as arcing, then transformer-oil fire */
+          ? [[0.2, 2.2], [0.7, 1.8], [1.3, 1.5], [2.1, 1.2]]
+          : kind === 'boiler'
+          /* pressure vessel burst: two hard waves, then steam */
+          ? [[0.25, 2.7], [0.95, 2.0], [1.9, 1.3]]
+          : kind === 'hangar'
+          ? [[0.3, 2.8], [1.0, 2.4], [1.8, 1.8], [2.7, 1.3]]
+          : kind === 'water'
+          ? []   /* no fireball: tank rupture is mist + collapse */
+          : [[0.25, 2.8], [1.05, 2.1], [2.0, 1.5]];
+        waves.forEach(function (w, wi) {
+          pendingBooms.push({ t: w[0], x: t.pos.x + (Math.random() - 0.5) * 5,
+            y: baseY + 2.4 + wi * 0.7, z: t.pos.z + (Math.random() - 0.5) * 5,
+            scale: w[1], jet: true, big: true });
+        });
+        scheduleCookoffs(t.pos.x, baseY + 2.8, t.pos.z,
+          kind === 'ammo' ? 12 : kind === 'electric' ? 10
+          : kind === 'water' ? 0 : kind === 'boiler' ? 6 : 8, 1, baseY + 3.4);
+        if (kind === 'boiler' || kind === 'water') {
+          /* white steam / water-mist burst on the smoke system:
+             boiler vents upward hard, water tower sheets outward
+             and rains down — neither reads as fire */
+          var pal = kind === 'boiler' ? PAL.steam : PAL.waterMist;
+          var nMist = Math.round((kind === 'boiler' ? 90 : 120) * FXQ) + 20;
+          var mistY = baseY + (kind === 'water' ? 16.5 : 5.5);
+          for (var mi = 0; mi < nMist; mi++) {
+            var ma = Math.random() * 6.283, msp = kind === 'water'
+              ? 4 + Math.random() * 9 : 1.5 + Math.random() * 4;
+            emit(smokeSys,
+              t.pos.x + (Math.random() - 0.5) * 4, mistY + (Math.random() - 0.5) * 3,
+              t.pos.z + (Math.random() - 0.5) * 4,
+              Math.cos(ma) * msp,
+              kind === 'water' ? -1 - Math.random() * 3 : 7 + Math.random() * 9,
+              Math.sin(ma) * msp,
+              2.2 + Math.random() * 2.6, 2.2 + Math.random() * 2.4, 2.6,
+              pal, 0.5, 0.7, kind === 'water' ? -3.2 : 1.1, 0.06, 2);
+          }
+        }
+        if (kind !== 'water') {
+          var fr = kind === 'tanker' ? 3.4 : kind === 'electric' ? 3.8
+            : kind === 'boiler' ? 3.2 : kind === 'hangar' ? 5.6 : 4.8;
+          igniteFire(t.pos.x, baseY + 1.6, t.pos.z, fr, 2.7, 78, true);
+          igniteFire(t.pos.x + 3.2, baseY + 0.5, t.pos.z + 2.1, fr * 1.25, 1.1, 64, true);
+          igniteFire(t.pos.x - 3.4, baseY + 0.5, t.pos.z - 2.4, fr * 1.1, 1.0, 58, true);
+          addSmolder(t.pos.x, baseY + 2.2, t.pos.z);
+        }
+        var ud = t.mesh.userData;
+        if (ud.crates) ejectParts(t, ud.crates, 5, 13, 12, 0.24,
+          { trail: 'fire', dust: 0.8, spin: 1.8 });
+        if (ud.drums) ejectParts(t, ud.drums, 4, 11, 11, 0.46,
+          { trail: 'fire', dust: 0.9, spin: 1.6 });
+        for (var ci = 0; ci < (kind === 'water' ? 14 : 22); ci++) {
+          var ca = Math.random() * 6.283, cph = Math.random() * 1.25;
+          var csp = 11 + Math.random() * 22;
+          spawnChunk(t.pos.x, baseY + 1.4, t.pos.z,
+            Math.cos(ca) * Math.cos(cph) * csp, Math.sin(cph) * csp + 6,
+            Math.sin(ca) * Math.cos(cph) * csp,
+            0.16 + Math.random() * 0.4, 0.12 + Math.random() * 0.3,
+            0.5 + Math.random() * 1.1,
+            kind === 'water' ? chunkMats.metal
+              : Math.random() < 0.5 ? chunkMats.glow : chunkMats.char,
+            1.8 + Math.random() * 1.2, false);
+        }
+        state.camKick = Math.min(1, state.camKick + 0.85);
+        gpRumble(1, 0.8, 520);
+      }
       function triggerDetonation(reason) {
         if (state.detonated) return;
         state.detonated = true;
@@ -13020,7 +13528,23 @@ function portableDisplay(){
         else spawnExplosion(drone.pos, false, 'ground');
         if (state.mission === 'KAMIKAZE' && killed.length === 0) spawnExplosion(drone.pos, true, 'ground');
         droneGroup.visible = false;
-        state.orbitCam = true; state.orbitT = 0; state.orbitFocus.copy(drone.pos);
+        state.detT = 0;
+        /* No kill, no victory lap: skipping the orbit showcase on a
+           miss (embarrassing to tour an empty crater) — brief pause
+           on the signal-lost frame, then straight to the result. */
+        if (killed.length) {
+          state.orbitCam = true; state.orbitT = 0;
+          var sj = shelterJetOf(killed);
+          if (sj) {
+            state.fixedCam = fixedShelterCam(sj);
+            state.orbitFocus.copy(state.fixedCam.focus);
+          } else {
+            state.fixedCam = null;
+            state.orbitFocus.copy(drone.pos);
+          }
+        } else {
+          state.orbitCam = false; state.fixedCam = null;
+        }
         // No camera shake on the kill orbit: the success view must be
         // steady and clear, not juddering behind snow.
         state.shake = 0;
@@ -13178,12 +13702,19 @@ function portableDisplay(){
         // --- HOME light-gate fly-through resupply ---
         checkGateResupply(dt);
         // --- target collision (kamikaze) ---
+        /* Touching any part of the model (wall, roof edge, wingtip,
+           transformer) detonates: distance to the hit box, with a
+           1.5-2 m graze allowance, instead of a sphere around the
+           centre that big buildings outgrew. */
         if (!state.detonated && !state.onPad && state.mission === 'KAMIKAZE') {
           for (var i = 0; i < targets.length; i++) {
             var t = targets[i];
             if (t.destroyed) continue;
-            var d = drone.pos.distanceTo(t.pos);
-            if (d < t.radius + 0.6) { triggerDetonation('直接命中目標'); break; }
+            var gap = targetBoxGap(t, drone.pos);
+            var graze = isBuildingType(t.type) ? 1.5 : 2.0;
+            if (gap.h <= graze && gap.v <= graze) {
+              triggerDetonation('直接命中目標'); break;
+            }
           }
         }
         // --- structure collision (airbase buildings / shelters) ---
@@ -13211,14 +13742,29 @@ function portableDisplay(){
           var hitT = null;
           for (var ti = 0; ti < targets.length; ti++) {
             var tt = targets[ti];
-            if (!tt.destroyed && bp.distanceTo(tt.pos) < tt.radius + 0.8) { hitT = tt; break; }
+            if (tt.destroyed) continue;
+            var bgap = targetBoxGap(tt, bp);
+            if (bgap.h <= 1.0 && bgap.v <= 1.0) { hitT = tt; break; }
           }
           if (hitT || bp.y <= bgy + 0.25 || (airbaseColliders.length && abPointHits(bp))) {
             spawnExplosion(bp, true, 'ground');
             state.bdaKilled = explosionKillRadius(bp, 10.5, 14);
             scene.remove(bo.mesh); bombList.splice(b, 1);
-            state.bdaCam = true; state.bdaT = 0; state.bdaFocus.copy(bp);
-            state.shake = 0; // steady, clear rotating BDA view
+            if (state.bdaKilled.length) {
+              state.bdaCam = true; state.bdaT = 0;
+              var bsj = shelterJetOf(state.bdaKilled);
+              if (bsj) {
+                state.fixedCam = fixedShelterCam(bsj);
+                state.bdaFocus.copy(state.fixedCam.focus);
+              } else {
+                state.fixedCam = null;
+                state.bdaFocus.copy(bp);
+              }
+              state.shake = 0; // steady, clear BDA view
+            } else {
+              /* Miss: no BDA showcase, keep flying. */
+              flashFeed('未命中目標 — 繼續攻擊');
+            }
           }
         }
         // --- enemy fire: each type fights differently ---
@@ -14529,7 +15075,7 @@ function portableDisplay(){
       function openMenu() {
         clearKeys();motorQuiet();
         state.inField = false;
-        state.orbitCam = false; state.bdaCam = false;
+        state.orbitCam = false; state.bdaCam = false; state.fixedCam = null; state.camKick = 0;
         if (homeBeacon) homeBeacon.visible = false;
         if (homeRingPulse) homeRingPulse.visible = false;
         hideBanner();
@@ -15349,16 +15895,34 @@ function portableDisplay(){
           renderer.domElement.style.filter = '';
           renderer.toneMappingExposure += (0.98 - renderer.toneMappingExposure) * Math.min(1, dt * 3);
           state.orbitT += dt;
-          var a = state.orbitT * 0.5;
-          var ok = Math.min(1, state.orbitT / 1.4);
-          /* Portrait phones get a wider orbit so the turret arc and
-             rolling wheels stay in frame instead of cropping out. */
-          var oRad = (21 - ok * 6.5) * (camera.aspect < 0.85 ? 1.38 : 1);
-          var ox = state.orbitFocus.x + Math.sin(a) * oRad;
-          var oz = state.orbitFocus.z + Math.cos(a) * oRad;
-          var oy = Math.max(state.orbitFocus.y + 8.5 - ok * 3, terrainH(ox, oz) + 3.2);
-          camera.position.set(ox, oy, oz);
-          camera.lookAt(state.orbitFocus.x, state.orbitFocus.y + 0.8, state.orbitFocus.z);
+          if (state.fixedCam) {
+            /* Shelter kill: locked-off at the shelter mouth, slow
+               push-in, watching the jet burn inside — no orbit. */
+            var fk = Math.min(1, state.orbitT / 4.2);
+            fk = fk * fk * (3 - 2 * fk);
+            camera.position.lerpVectors(state.fixedCam.cam, state.fixedCam.camEnd, fk);
+            if (state.camKick > 0.01) {
+              camera.position.y += Math.sin(state.orbitT * 31) * 0.14 * state.camKick;
+              camera.position.x += Math.cos(state.orbitT * 27) * 0.1 * state.camKick;
+              state.camKick *= Math.exp(-dt * 1.6);
+            }
+            camera.lookAt(state.fixedCam.focus);
+          } else {
+            var a = state.orbitT * 0.5;
+            var ok = Math.min(1, state.orbitT / 1.4);
+            /* Portrait phones get a wider orbit so the turret arc and
+               rolling wheels stay in frame instead of cropping out. */
+            var oRad = (21 - ok * 6.5) * (camera.aspect < 0.85 ? 1.38 : 1);
+            var ox = state.orbitFocus.x + Math.sin(a) * oRad;
+            var oz = state.orbitFocus.z + Math.cos(a) * oRad;
+            var oy = Math.max(state.orbitFocus.y + 8.5 - ok * 3, terrainH(ox, oz) + 3.2);
+            camera.position.set(ox, oy, oz);
+            if (state.camKick > 0.01) {
+              camera.position.y += Math.sin(state.orbitT * 31) * 0.16 * state.camKick;
+              state.camKick *= Math.exp(-dt * 1.6);
+            }
+            camera.lookAt(state.orbitFocus.x, state.orbitFocus.y + 0.8, state.orbitFocus.z);
+          }
           if (Math.abs(camFovCur - 55) > 0.2) {
             camFovCur += (55 - camFovCur) * Math.min(1, dt * 5);
             camera.fov = camFovCur; camera.updateProjectionMatrix();
@@ -15373,14 +15937,30 @@ function portableDisplay(){
           renderer.domElement.style.filter = '';
           renderer.toneMappingExposure += (0.98 - renderer.toneMappingExposure) * Math.min(1, dt * 3);
           state.bdaT += dt;
-          var a2 = state.bdaT * 0.55;
-          var bk = Math.min(1, state.bdaT / 1.4);
-          var bRad = (18 - bk * 4.5) * (camera.aspect < 0.85 ? 1.38 : 1);
-          var bx = state.bdaFocus.x + Math.sin(a2) * bRad;
-          var bz = state.bdaFocus.z + Math.cos(a2) * bRad;
-          var by = Math.max(state.bdaFocus.y + 10 - bk * 3, terrainH(bx, bz) + 3.2);
-          camera.position.set(bx, by, bz);
-          camera.lookAt(state.bdaFocus.x, state.bdaFocus.y + 0.8, state.bdaFocus.z);
+          if (state.fixedCam) {
+            var bk2 = Math.min(1, state.bdaT / 4.2);
+            bk2 = bk2 * bk2 * (3 - 2 * bk2);
+            camera.position.lerpVectors(state.fixedCam.cam, state.fixedCam.camEnd, bk2);
+            if (state.camKick > 0.01) {
+              camera.position.y += Math.sin(state.bdaT * 31) * 0.14 * state.camKick;
+              camera.position.x += Math.cos(state.bdaT * 27) * 0.1 * state.camKick;
+              state.camKick *= Math.exp(-dt * 1.6);
+            }
+            camera.lookAt(state.fixedCam.focus);
+          } else {
+            var a2 = state.bdaT * 0.55;
+            var bk = Math.min(1, state.bdaT / 1.4);
+            var bRad = (18 - bk * 4.5) * (camera.aspect < 0.85 ? 1.38 : 1);
+            var bx = state.bdaFocus.x + Math.sin(a2) * bRad;
+            var bz = state.bdaFocus.z + Math.cos(a2) * bRad;
+            var by = Math.max(state.bdaFocus.y + 10 - bk * 3, terrainH(bx, bz) + 3.2);
+            camera.position.set(bx, by, bz);
+            if (state.camKick > 0.01) {
+              camera.position.y += Math.sin(state.bdaT * 31) * 0.16 * state.camKick;
+              state.camKick *= Math.exp(-dt * 1.6);
+            }
+            camera.lookAt(state.bdaFocus.x, state.bdaFocus.y + 0.8, state.bdaFocus.z);
+          }
           if (Math.abs(camFovCur - 55) > 0.2) {
             camFovCur += (55 - camFovCur) * Math.min(1, dt * 5);
             camera.fov = camFovCur; camera.updateProjectionMatrix();
@@ -15388,7 +15968,7 @@ function portableDisplay(){
           if (state.bdaT > 4.4) {
             if (state.victory) { if (!state.bannerVisible) showResultBanner(); }
             else {
-              state.bdaCam = false;
+              state.bdaCam = false; state.fixedCam = null;
               if (state.mission === 'BOMBER' && state.bombs <= 0 && !state.detonated) {
                 /* Bay empty: flip to the forward camera and point the
                    pilot home (radar H + HOME pill + beacon take over
@@ -15401,6 +15981,14 @@ function portableDisplay(){
               }
             }
           }
+          return;
+        }
+        if (state.detonated && !state.orbitCam) {
+          /* Miss: hold the signal-lost frame briefly, then result
+             sheet — no orbit showcase of an empty crater. */
+          state.detT += dt;
+          state.shake = 0;
+          if (state.detT > 1.35 && !state.bannerVisible) showResultBanner();
           return;
         }
         // FPV — bodycam feel: motor vibration plus a slow low-frequency
@@ -17014,7 +17602,13 @@ function detailUnits(g,tag){
 }
 /* Compact silhouettes for distant objects. Bind only to the visual scene graph. */
 function farShape(g,tag){
- let proxy=new TGroup(),p=drawKit(proxy),dark=0x272b22,field=0x5a5d43;
+ /* Textured far proxy: shared small maps (wall photo for buildings,
+    vehicle camo for armour/AA, metal grain for jets/ships) so distant
+    objects keep surface texture instead of flat solid colour. One
+    merged draw call per proxy, same as before. */
+ const texKey=(tag==='HOUSE'||tag==='BASE')?-2:(tag==='JET'||tag==='SHIP')?9:11;
+ const texUnit=(tag==='HOUSE'||tag==='BASE')?4.3:tag==='JET'?2.6:1.6;
+ let proxy=new TGroup(),p=drawKit(proxy,texKey,texUnit),dark=0x272b22,field=0x5a5d43;
  const d=g.userData;
  if(tag==='INF'){
   for(let s of d.soldiers){
@@ -17034,18 +17628,20 @@ function farShape(g,tag){
   const matrix=new TC.Matrix4(),v=new V(),xq=new TC.Quaternion(),scale=new V();
   g.updateMatrixWorld(true);let inverse=g.matrixWorld.clone().invert();
   g.traverseVisible(node=>{
-    if(!node.isMesh||node.isInstancedMesh||!node.geometry?.attributes?.position||node.geometry.attributes.position.count>310||node.material?.transparent)return;
+    if(!node.isMesh||node.isInstancedMesh||!node.geometry?.attributes?.position||node.geometry.attributes.position.count>900||node.material?.transparent)return;
     let geo=node.geometry;if(!geo.boundingSphere)geo.computeBoundingSphere();
     matrix.multiplyMatrices(inverse,node.matrixWorld);matrix.decompose(v,xq,scale);
-    if(geo.boundingSphere.radius*scale.length()<.694)return;
-    let m=Array.isArray(node.material)?node.material[0]:node.material;let co=m?.color?.getHex()||field;
-    if(m?.map)co=tag==='HOUSE'?0x938a77:tag==='SHIP'?0x555a56
-      :tag==='JET'?(d.kind==='J20'?0x59616a:d.kind==='J16'?0x7d92a6:0xa7b5bc):field;
+    if(geo.boundingSphere.radius*scale.length()<.42)return;
+    let m=Array.isArray(node.material)?node.material[0]:node.material;
+    let co=field;
+    if(m?.color){const c=m.color;co=(Math.min(255,Math.round(c.r*255))<<16)|(Math.min(255,Math.round(c.g*255))<<8)|Math.min(255,Math.round(c.b*255))}
+    if(m?.map&&tag==='JET')co=d.kind==='J20'?0x59616a:d.kind==='J16'?0x7d92a6:0xa7b5bc;
+    else if(m?.map&&!(tag==='HOUSE'||tag==='BASE'||tag==='SHIP'))co=field;
     if(node.userData.footprint||!geo.attributes.normal||!geo.attributes.uv)return;
     p.put(geo,v.x,v.y,v.z,scale.x,scale.y,scale.z,co,0,0,0,xq)
   })
  }
- p.end();proxy.visible=false;worldGroup.add(proxy);return proxy
+ p.end(0,(tag==='HOUSE'||tag==='BASE')?1.55:1.35);proxy.visible=false;worldGroup.add(proxy);return proxy
 }
 function clearDoubles(){
  if(!tWorld.models)return;
@@ -17060,7 +17656,7 @@ function animateRegion(cam,t,hero){
    if(!a)continue;
    if(!obj.geometry.boundingSphere)obj.geometry.computeBoundingSphere();
    aP.copy(obj.geometry.boundingSphere.center);if(a!==worldGroup)obj.localToWorld(aP);
-   obj.visible=aP.distanceTo(pos)<len*rad+obj.geometry.boundingSphere.radius;
+   obj.visible=aP.distanceTo(pos)<len*rad*1.45+obj.geometry.boundingSphere.radius;
  }
  for(let [obj,sp,axis]of tWorld.animated)obj.rotation[axis]=t*sp;
  if(tWorld.cabin){let xx=Math.sin(t*.124)*26.3;tWorld.cabin.position.set(xx,23.39-Math.sin(PI*(xx+35)/70)*4.4,126);tWorld.cabin.rotation.z=-.018*Math.sin(t*.64)}
@@ -17069,7 +17665,12 @@ function animateRegion(cam,t,hero){
  for(let tgt of targets){
    const o=tgt.mesh,proxy=tWorld.models.get(o);
    if(!proxy)continue;
-   let dist=o.position.distanceTo(pos),swap=dist>({INF:50,TANK:91,APC:82,HELI:108,ARTY:70,BUNKER:70,AA:70,SHIP:163,HOUSE:148,JET:150,BASE:170}[tgt.type]||90)*rad;
+   let dist=o.position.distanceTo(pos);
+   /* LOD swap pushed far out (was HOUSE 148/JET 150/BASE 170m, so from
+      the air almost everything was a flat proxy). Textured proxies now
+      carry the far view; +-8% hysteresis stops boundary flicker. */
+   let lodD=({INF:90,TANK:200,APC:190,HELI:260,ARTY:190,BUNKER:170,AA:190,SHIP:360,HOUSE:300,JET:340,BASE:340}[tgt.type]||190)*rad;
+   let swap=tgt._far?dist>lodD*.92:dist>lodD; tgt._far=swap;
    if(tgt.destroyed){proxy.visible=false;o.visible=!viewing;continue}
    const show=!hero||hero===o;
    o.visible=show&&!swap;proxy.visible=show&&swap;
@@ -17655,6 +18256,7 @@ function reviewFrame(now,dt,raw){
         currentTier: currentTier, priorityTarget: priorityTarget,
         updateAlert: updateAlert, explodeBarrel: explodeBarrel,
         checkGateResupply: checkGateResupply, needsService: needsService,
+        targetBoxGap: targetBoxGap, explosionKillRadius: explosionKillRadius,
         homeBeacon: homeBeacon, homeRingPulse: homeRingPulse, homeGate: homeGate,
         rebuildDroneWires: rebuildDroneWires, updatePayloadLabel: updatePayloadLabel,
         pickWireStyle: pickWireStyle, spawnReinforcements: spawnReinforcements,
