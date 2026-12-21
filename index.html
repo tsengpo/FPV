@@ -6880,6 +6880,15 @@ function portableDisplay(){
         h *= (1 - roadFlat);
         var padD = Math.hypot(x - PAD.x, z - PAD.z);
         if (padD < 26) h *= Math.max(0, (padD - 9) / 17) * 0.9;      // flat launch area
+        /* Target-building sites get a levelled pad like the village:
+           a 15 m building on raw slope either buries its uphill wall
+           or floats its downhill foundation. */
+        var houseSites = [[96, 8], [196, -118], [-168, 96], [-96, -236],
+                          [64, 152], [150, -118], [-118, 64]];
+        for (var hs = 0; hs < houseSites.length; hs++) {
+          var hd2 = Math.hypot(x - houseSites[hs][0], z - houseSites[hs][1]);
+          if (hd2 < 32) h *= 0.2 + 0.8 * sstep(15, 32, hd2);
+        }
         var vilD = Math.hypot(x - 128, z + 58);
         var vilR = map === 'MOUNTAIN' ? 84 : 62;
         if (vilD < vilR) h *= 0.25 + 0.75 * Math.min(1, Math.max(0, (vilD - vilR * 0.48) / (vilR * 0.52)));
@@ -10630,15 +10639,73 @@ function portableDisplay(){
       function isBuildingType(type) {
         return type === 'BASE' || type === 'HOUSE' || type === 'BUNKER';
       }
+      /* Ground seating: centre height alone buries a target on any
+         slope — the uphill half of the footprint rises above the
+         model (plain-map tanks on the road embankment sank 2 m+,
+         marker visible, vehicle underground). Sample the whole
+         footprint and seat on its highest ground, minus a small
+         per-type sink so foundations/tracks still bite the dirt. */
+      function seatSink(type) {
+        return type === 'BUNKER' ? 0.55 : type === 'HOUSE' ? 0.5
+             : type === 'BASE' ? 0.4 : type === 'ARTY' || type === 'AA' ? 0.2
+             : type === 'TANK' || type === 'APC' ? 0.15
+             : type === 'HELI' ? 0.12 : type === 'INF' ? 0.05 : 0;
+      }
+      function seatY(x, z, heading, hitBoxes, type) {
+        var cy = terrainH(x, z), y = cy;
+        var cos = Math.cos(heading || 0), sin = Math.sin(heading || 0);
+        /* Slope-aligned types already tilt their footprint corners
+           up/down with the gradient, so only the residual counts;
+           a float cap stops a concave road cut (high footprint
+           corners, low centre) levitating the whole vehicle. */
+        var k = slopeK(type), fwd = 0, side = 0;
+        if (k) {
+          var gx = (terrainH(x + 3, z) - terrainH(x - 3, z)) / 6;
+          var gz = (terrainH(x, z + 3) - terrainH(x, z - 3)) / 6;
+          fwd = (gx * sin + gz * cos) * k;
+          side = (gx * cos - gz * sin) * k;
+        }
+        for (var bi = 0; bi < hitBoxes.length; bi++) {
+          var b = hitBoxes[bi];
+          for (var i = 0; i <= 4; i++) for (var j = 0; j <= 4; j++) {
+            var ox = (b.ox || 0) + (i / 4 * 2 - 1) * b.hw;
+            var oz = (b.oz || 0) + (j / 4 * 2 - 1) * b.hd;
+            var h = terrainH(x + ox * cos + oz * sin, z - ox * sin + oz * cos)
+                    - (fwd * oz + side * ox);
+            if (h > y) y = h;
+          }
+        }
+        var cap = type === 'HOUSE' ? 1.0 : type === 'BUNKER' ? 1.2
+                : type === 'INF' ? 0.3 : type === 'BASE' || type === 'JET' ? 0.6 : 0.55;
+        return Math.min(y, cy + cap) - seatSink(type);
+      }
+      /* Vehicles/guns parked or driving on a slope pitch and roll
+         with it instead of staying level while the hill swallows
+         one side. k<1 keeps parked kit from looking drunk. */
+      function alignSlope(group, x, z, heading, k) {
+        var gx = (terrainH(x + 3, z) - terrainH(x - 3, z)) / 6;
+        var gz = (terrainH(x, z + 3) - terrainH(x, z - 3)) / 6;
+        var fwd = gx * Math.sin(heading) + gz * Math.cos(heading);
+        var side = gx * Math.cos(heading) - gz * Math.sin(heading);
+        group.rotation.x = -Math.atan(fwd) * k;
+        group.rotation.z = Math.atan(side) * k;
+      }
+      function slopeK(type) {
+        return type === 'TANK' || type === 'APC' ? 1
+             : type === 'ARTY' || type === 'AA' ? 0.8
+             : type === 'HELI' ? 0.6 : 0;
+      }
       function registerTarget(group, x, z, type, label, radius, patrolSpeed, heading) {
-        var y = terrainH(x, z);
+        var boxes = targetHitBoxes(group, type, label, radius);
+        var y = seatY(x, z, heading || 0, boxes, type);
         group.position.set(x, y, z);
         group.rotation.y = heading || 0;
+        if (slopeK(type)) alignSlope(group, x, z, heading || 0, slopeK(type));
         scene.add(group);
         var t = { mesh: group, pos: new THREE.Vector3(x, y + 1, z), type: type, label: label,
                   radius: radius, destroyed: false, heading: heading || 0, speed: patrolSpeed || 0,
                   baseY: y, phase: Math.random() * 6.3, fireCd: 3 + Math.random() * 6,
-                  hitBoxes: targetHitBoxes(group, type, label, radius),
+                  hitBoxes: boxes,
                   prio: prioOf(type) };
         detailUnits(group,type);tWorld.models.set(group,farShape(group,type));targets.push(t);return t;
       }
@@ -11295,10 +11362,17 @@ function portableDisplay(){
         if (Math.hypot(x - 128, z + 58) < 46) return false;
         if (state.map === 'COAST' && x < -82) return false;
         if (state.map === 'MOUNTAIN' && Math.abs(x) > 150) return false;
+        if (slopeAt(x, z) > 0.2) return false;   // embankments bury vehicles
+        var h0 = terrainH(x, z), hMin = h0, hMax = h0;
+        for (var a = 0; a < 8; a++) {
+          var hh = terrainH(x + Math.cos(a * 0.785) * 7, z + Math.sin(a * 0.785) * 7);
+          if (hh < hMin) hMin = hh; if (hh > hMax) hMax = hh;
+        }
+        if (hMax - hMin > 0.95) return false;    // road cuts / gully edges
         return true;
       }
       function randomSpot(minD, roadPref) {
-        for (var tries = 0; tries < 80; tries++) {
+        for (var tries = 0; tries < 420; tries++) {
           var x, z;
           if (roadPref && Math.random() < 0.6) { x = (Math.random() - 0.5) * 10; z = (Math.random() - 0.5) * 560; }
           else { x = (Math.random() - 0.5) * 560; z = (Math.random() - 0.5) * 560; }
@@ -11336,7 +11410,13 @@ function portableDisplay(){
           if (Math.hypot(x - 128, z + 58) < 52) continue;
           if (Math.abs(x) < 15 || Math.abs(z) < 15) continue;        // keep roads clear
           if (state.map === 'COAST' && x < -82) continue;
-          if (slopeAt(x, z) > 0.42) continue;
+          if (slopeAt(x, z) > 0.24) continue;
+          var fh0 = terrainH(x, z), fhMin = fh0, fhMax = fh0;
+          for (var fa = 0; fa < 8; fa++) {
+            var fhh = terrainH(x + Math.cos(fa * 0.785) * 9, z + Math.sin(fa * 0.785) * 9);
+            if (fhh < fhMin) fhMin = fhh; if (fhh > fhMax) fhMax = fhh;
+          }
+          if (fhMax - fhMin > 1.7) continue;
           var ok = true;
           for (var i = 0; i < usedSpots.length; i++) if (Math.hypot(x - usedSpots[i][0], z - usedSpots[i][1]) < minD) { ok = false; break; }
           if (ok) { usedSpots.push([x, z]); return { x: x, z: z }; }
@@ -14031,7 +14111,7 @@ function portableDisplay(){
               var ph=tNow*5.4+i*1.7+t.phase;
               gait(s,ph,true);
               let yy=t.mesh.rotation.y,xx=t.mesh.position.x+s.position.x*Math.cos(yy)+s.position.z*Math.sin(yy),zz=t.mesh.position.z+s.position.z*Math.cos(yy)-s.position.x*Math.sin(yy);
-              s.position.y=terrainH(xx,zz)-terrainH(t.mesh.position.x,t.mesh.position.z)+Math.abs(Math.sin(ph))*0.035;
+              s.position.y=terrainH(xx,zz)-t.mesh.position.y+Math.abs(Math.sin(ph))*0.035;
             });
           } else {
             if (t.waypoints && t.wpIndex < t.waypoints.length) {
@@ -14062,8 +14142,9 @@ function portableDisplay(){
             for (var wi = 0; wi < vw.length; wi++) {
               vw[wi].rotation.x += t.speed * dt / (vw[wi].userData.r || 0.5);
             }
-            t.mesh.rotation.x = Math.sin(tNow * 2.6 + t.phase * 3) * 0.006;
-            t.mesh.rotation.z = Math.sin(tNow * 2.1 + t.phase * 5) * 0.008;
+            alignSlope(t.mesh, mx, mz, t.heading, 1);
+            t.mesh.rotation.x += Math.sin(tNow * 2.6 + t.phase * 3) * 0.006;
+            t.mesh.rotation.z += Math.sin(tNow * 2.1 + t.phase * 5) * 0.008;
             // Tank turret tracks the drone when close
             if (t.type === 'TANK' && state.inField && !state.onPad) {
               var dx = drone.pos.x - mx, dz = drone.pos.z - mz;
@@ -14074,7 +14155,9 @@ function portableDisplay(){
               }
             }
           }
-          t.mesh.position.y = terrainH(t.mesh.position.x, t.mesh.position.z);
+          t.mesh.position.y = seatY(t.mesh.position.x, t.mesh.position.z,
+                                    t.heading, t.hitBoxes, t.type);
+          t.baseY = t.mesh.position.y;
           t.pos.set(t.mesh.position.x, t.mesh.position.y + 1.1, t.mesh.position.z);
         });
       }
@@ -18734,10 +18817,19 @@ function reviewFrame(now,dt,raw){
         if (layout) {
           layout.forEach(function (L, i) {
             var t = targets[i]; if (!t) return;
+            var posOff = t.pos.y - t.baseY;
             t.mesh.position.x = L.x; t.mesh.position.z = L.z;
             t.mesh.rotation.y = L.h; t.heading = L.h;
+            /* y must be re-seated at the host's x/z: keeping the
+               guest's own random-spawn height buried fixed targets
+               metres underground (marker showing, model invisible)
+               or left them floating. Ships ride at sea level. */
+            t.mesh.position.y = t.type === 'SHIP' ? -0.55
+              : seatY(L.x, L.z, L.h, t.hitBoxes, t.type);
+            if (slopeK(t.type)) alignSlope(t.mesh, L.x, L.z, L.h, slopeK(t.type));
             t.pos.x = L.x; t.pos.z = L.z;
             t.baseY = t.mesh.position.y;
+            t.pos.y = t.baseY + posOff;
           });
         }
         MP.credited = {};
@@ -18901,7 +18993,13 @@ function reviewFrame(now,dt,raw){
               if (Math.hypot(dx, dz) > 3) { t.mesh.position.x = L[1]; t.mesh.position.z = L[2]; }
               else { t.mesh.position.x += dx * 0.5; t.mesh.position.z += dz * 0.5; }
               t.heading = L[3]; t.mesh.rotation.y = L[3];
+              t.mesh.position.y = seatY(t.mesh.position.x, t.mesh.position.z,
+                                        t.heading, t.hitBoxes, t.type);
+              if (slopeK(t.type)) alignSlope(t.mesh, t.mesh.position.x,
+                                             t.mesh.position.z, t.heading, slopeK(t.type));
+              t.baseY = t.mesh.position.y;
               t.pos.x = t.mesh.position.x; t.pos.z = t.mesh.position.z;
+              t.pos.y = t.mesh.position.y + 1.1;
             });
             break;
           case 'leave': {
