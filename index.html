@@ -826,6 +826,7 @@ button{cursor:pointer}button:focus-visible{outline:2px solid white;outline-offse
   <div class="edition"><i></i>末端俯衝</div>
   <nav id="choices" aria-label="主選單">
     <button id="lpLegacy" class="choice prime"><svg><use href="#legacy"/></svg><strong>戰術任務</strong><small>TACTICAL</small></button>
+    <button id="lpCoop" class="choice"><svg><use href="#plane"/></svg><strong>連線合作</strong><small>CO-OP · 房號連線 2-4 人</small></button>
     <button id="lpStickBtn" class="choice"><svg><use href="#keys"/></svg><strong>搖桿選擇</strong><small id="homeStickVal">美國手 MODE 2</small></button>
     <button id="lpSettingsBtn" class="choice"><svg><use href="#sliders"/></svg><strong>影像與操控設定</strong><small>SETTINGS</small></button>
   </nav>
@@ -1050,6 +1051,52 @@ button{cursor:pointer}button:focus-visible{outline:2px solid white;outline-offse
         </div>
       </div>
     </div>
+
+    <!-- ======================= CO-OP LOBBY ======================= -->
+    <div id="mpLobby" class="modal-wrap dim hidden" style="z-index:80">
+      <div class="panel" style="max-width:520px">
+        <div class="panel-head"><div><h1>連線合作　/　朋友房號</h1></div></div>
+        <p style="opacity:.85;line-height:1.6">2-4 人合作打同一張地圖，目標與戰果全員同步。需要網路連線（PeerJS 信令），單機模式不受影響。</p>
+        <div class="sect-label">你的暱稱</div>
+        <input id="mpName" maxlength="12" autocomplete="off" style="width:100%;box-sizing:border-box;padding:12px;font-size:17px;border-radius:8px;border:1px solid #ffffff33;background:#0d151acc;color:#fff">
+        <div id="mpHome">
+          <button id="mpCreate" type="button" class="btn-launch" style="width:100%;margin:14px 0 10px">建立房間（我是房主）</button>
+          <div class="sect-label">或輸入朋友的房號加入</div>
+          <div style="display:flex;gap:8px">
+            <input id="mpCodeIn" maxlength="6" autocomplete="off" autocapitalize="characters" placeholder="6 碼房號" style="flex:1;box-sizing:border-box;padding:12px;font-size:20px;letter-spacing:4px;text-transform:uppercase;border-radius:8px;border:1px solid #ffffff33;background:#0d151acc;color:#fff">
+            <button id="mpJoin" type="button" class="btn-launch" style="flex:0 0 auto">加入</button>
+          </div>
+        </div>
+        <div id="mpRoom" class="hidden">
+          <div style="display:flex;align-items:center;gap:10px;margin:12px 0">
+            <div style="font-size:15px;opacity:.85">房號</div>
+            <div id="mpCode" style="font-size:34px;font-weight:900;letter-spacing:6px"></div>
+            <button id="mpCopy" type="button" class="btn-ghost">複製房號</button>
+          </div>
+          <div class="sect-label">已加入玩家</div>
+          <div id="mpPlayers" style="line-height:1.9;font-size:16px"></div>
+          <div class="sect-label">地圖（房主選擇）</div>
+          <select id="mpMap" style="width:100%;padding:12px;font-size:16px;border-radius:8px;background:#0d151acc;color:#fff;border:1px solid #ffffff33">
+            <option value="AIRBASE">解放軍空軍基地（43 目標）</option>
+            <option value="PLAIN">平原戰線</option>
+            <option value="MOUNTAIN">山地峽谷</option>
+            <option value="COAST">海岸登陸</option>
+          </select>
+          <div class="sect-label">機種（房主選擇）</div>
+          <select id="mpMission" style="width:100%;padding:12px;font-size:16px;border-radius:8px;background:#0d151acc;color:#fff;border:1px solid #ffffff33">
+            <option value="KAMIKAZE">FPV 自殺無人機</option>
+            <option value="BOMBER">重型投彈機</option>
+          </select>
+          <button id="mpStart" type="button" class="btn-launch" style="width:100%;margin-top:16px">開始任務（全員同步進場）</button>
+          <p id="mpWait" style="opacity:.8"></p>
+        </div>
+        <p id="mpStatus" style="min-height:24px;line-height:1.6;color:#fcd34d"></p>
+        <div class="panel-foot" style="justify-content:center">
+          <button id="mpLeave" type="button" class="btn-ghost">離開／返回主選單</button>
+        </div>
+      </div>
+    </div>
+    <div id="mpHud" class="hidden" style="position:fixed;left:10px;top:64px;z-index:40;background:rgba(8,14,18,.62);border:1px solid #ffffff2e;border-radius:8px;padding:8px 11px;color:#e7f5e9;font-size:13px;line-height:1.7;pointer-events:none"></div>
 
     <!-- ======================= RESULT BANNER ======================= -->
     <div id="bannerModal" class="modal-wrap hidden">
@@ -12731,6 +12778,7 @@ function portableDisplay(){
           igniteFire(t.pos.x, baseY + 0.45, t.pos.z, 1.15, 0.22, 5, true);
         }
         updateScoreBadges();
+        mpOnTargetDestroyed(t);
       }
       function explosionKillRadius(pos, rVehicle, rHouse) {
         var killed = [];
@@ -13364,6 +13412,7 @@ function portableDisplay(){
         droneGroup.visible = true;
         hideBanner();
         updateScoreBadges();
+        mpOnRespawn();
       }
       /* Bomber touchdown on the HOME pad: park the airframe and start
          the ground-crew service (rearm + battery swap + repair). The
@@ -13600,6 +13649,7 @@ function portableDisplay(){
         gpRumble(1, 0.55, 380);
         state.detReason = reason;
         state.detKilled = killed;
+        mpOnDetonation(killed);
       }
       function dropBomb() {
         if (state.mission !== 'BOMBER' || state.detonated || state.onPad || state.bdaCam) return;
@@ -13617,6 +13667,7 @@ function portableDisplay(){
         bm.quaternion.copy(drone.quat);
         scene.add(bm);
         bombList.push({ mesh: bm, vel: drone.vel.clone() });
+        mpOnBombDrop(bm.position, drone.vel);
         gpRumble(0.25, 0.5, 130);
         updateScoreBadges();
       }
@@ -13797,6 +13848,7 @@ function portableDisplay(){
           }
           if (hitT || bp.y <= bgy + 0.25 || (airbaseColliders.length && abPointHits(bp))) {
             spawnExplosion(bp, true, 'ground');
+            mpOnBombBoom(bp);
             state.bdaKilled = explosionKillRadius(bp, 10.5, 14);
             scene.remove(bo.mesh); bombList.splice(b, 1);
             if (state.bdaKilled.length) {
@@ -14103,6 +14155,7 @@ function portableDisplay(){
         var bb = bestFor();
         if (bb.score > 0) text.textContent += '\n最佳紀錄（本圖／本模式）：' + bb.score +
           '分 · 最高連鎖 ×' + bb.chain;
+        text.textContent += mpLeaderboardText();
         bannerModal.classList.remove('hidden');
       }
       /* Clean success feed, synced every frame: while the kill orbit,
@@ -15205,6 +15258,11 @@ function portableDisplay(){
       $('btnDrop').addEventListener('click', onDropTap);
       $('btnMenuHud').addEventListener('click', function () { openMenu(); });
       $('btnBannerRespawn').addEventListener('click', function () {
+        if (state.victory && MP.active) {
+          if (MP.isHost) { hideBanner(); mpStartGame(); }
+          else flashFeed('等待房主重置戰場再戰…');
+          return;
+        }
         if (state.victory) { spawnTargets(); }
         hideBanner(); respawnDrone();
       });
@@ -18289,6 +18347,7 @@ function reviewFrame(now,dt,raw){
           updateAmbient(dt, tNow);
           updateEffects(dt);
           updateCamera(dt, tNow);
+          mpTick(dt);
           // shadow camera follows the action
           var focus = state.inField ? drone.pos : PAD;
           aimSun(focus);
@@ -18304,6 +18363,555 @@ function reviewFrame(now,dt,raw){
           errBox.textContent = '發生錯誤：' + err.message;
         }
       }
+      /* ================= CO-OP MULTIPLAYER (PeerJS room code) =================
+         Friend room-code co-op, 2-4 players, host-authoritative target
+         destruction. PeerJS is loaded from CDN ONLY when the player
+         enters co-op; single player stays fully offline. Host relays
+         guest traffic (star topology). Local kills are optimistic for
+         feel; the host validates claims and broadcasts the credited
+         destroy, so shared state converges even on simultaneous hits. */
+      var MP = {
+        active: false, started: false, isHost: false, peer: null,
+        code: '', selfId: '', selfName: '', conns: {}, hostConn: null,
+        players: [], credited: {}, applying: false, sendT: 0, tposT: 0,
+        remotes: {}, map: 'AIRBASE', mission: 'KAMIKAZE', seq: 0
+      };
+      var MP_COLORS = [0x38bdf8, 0xfbbf24, 0xf472b6, 0xa3e635];
+      function mpEl(id) { return document.getElementById(id); }
+      function mpStatus(msg) { var e = mpEl('mpStatus'); if (e) e.textContent = msg || ''; }
+      function mpSelf() {
+        for (var i = 0; i < MP.players.length; i++)
+          if (MP.players[i].id === MP.selfId) return MP.players[i];
+        return null;
+      }
+      function mpPlayer(id) {
+        for (var i = 0; i < MP.players.length; i++)
+          if (MP.players[i].id === id) return MP.players[i];
+        return null;
+      }
+      function mpGenCode() {
+        var chars = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', c = '';
+        for (var i = 0; i < 6; i++) c += chars[Math.random() * chars.length | 0];
+        return c;
+      }
+      function mpLoadPeerJS(cb) {
+        if (window.Peer) { cb(null); return; }
+        mpStatus('載入連線函式庫中…（需要網路）');
+        var done = false;
+        var timer = setTimeout(function () {
+          if (!done) { done = true; cb(new Error('timeout')); }
+        }, 12000);
+        var sc = document.createElement('script');
+        sc.src = 'https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js';
+        sc.onload = function () {
+          if (done) return; done = true; clearTimeout(timer);
+          cb(window.Peer ? null : new Error('no-peer'));
+        };
+        sc.onerror = function () {
+          if (done) return; done = true; clearTimeout(timer);
+          cb(new Error('cdn'));
+        };
+        document.head.appendChild(sc);
+      }
+      function mpPeerError(err) {
+        var type = err && err.type ? err.type : '';
+        if (type === 'peer-unavailable')
+          mpStatus('找不到這個房間：請確認房號正確、房主已建立房間並停留在大廳。');
+        else if (type === 'unavailable-id')
+          mpStatus('房號已被使用，正在換一個新房號…');
+        else if (type === 'network' || type === 'server-error' || type === 'socket-error' || type === 'socket-closed')
+          mpStatus('信令伺服器連不上：請檢查網路後重試（單機模式不受影響）。');
+        else
+          mpStatus('連線發生問題（' + (type || 'unknown') + '），請重試。');
+      }
+      function mpRenderLobby() {
+        var box = mpEl('mpPlayers');
+        if (box) box.innerHTML = MP.players.map(function (p, i) {
+          return '<div><span style="color:#' +
+            MP_COLORS[i % 4].toString(16).padStart(6, '0') + '">●</span> ' +
+            p.name.replace(/</g, '&lt;') + (p.host ? '（房主）' : '') +
+            (p.id === MP.selfId ? '（你）' : '') + ' · 擊毀 ' + (p.kills || 0) + '</div>';
+        }).join('') || '<div>等待玩家加入…</div>';
+        var code = mpEl('mpCode'); if (code) code.textContent = MP.code;
+        var start = mpEl('mpStart'), wait = mpEl('mpWait');
+        if (start) start.style.display = MP.isHost ? '' : 'none';
+        if (wait) wait.textContent = MP.isHost
+          ? (MP.players.length < 2 ? '把房號給朋友，加入後按開始（也可以先單人測試開始）。'
+                                   : '人齊了就可以開始。')
+          : '等待房主選擇地圖並開始…';
+        var mapSel = mpEl('mpMap'), misSel = mpEl('mpMission');
+        if (mapSel) { mapSel.value = MP.map; mapSel.disabled = !MP.isHost; }
+        if (misSel) { misSel.value = MP.mission; misSel.disabled = !MP.isHost; }
+        mpRenderHud();
+      }
+      function mpRenderHud() {
+        var hud = mpEl('mpHud');
+        if (!hud) return;
+        if (!MP.active || !MP.started) { hud.classList.add('hidden'); return; }
+        hud.classList.remove('hidden');
+        hud.innerHTML = '<b>連線合作 ' + MP.code + '</b><br>' + MP.players.map(function (p, i) {
+          return '<span style="color:#' + MP_COLORS[i % 4].toString(16).padStart(6, '0') +
+            '">●</span> ' + p.name.replace(/</g, '&lt;') + ' 擊毀 ' + (p.kills || 0);
+        }).join('<br>');
+      }
+      function mpLeaderboardText() {
+        if (!MP.active || !MP.players.length) return '';
+        var sorted = MP.players.slice().sort(function (a, b) { return (b.kills || 0) - (a.kills || 0); });
+        return '\n— 連線合作戰果 —\n' + sorted.map(function (p) {
+          return p.name + '：擊毀 ' + (p.kills || 0) + (p.id === MP.selfId ? '（你）' : '');
+        }).join('\n');
+      }
+      function mpBroadcast(msg, exceptId) {
+        Object.keys(MP.conns).forEach(function (id) {
+          if (id === exceptId) return;
+          try { MP.conns[id].send(msg); } catch (e) {}
+        });
+      }
+      function mpSendToHost(msg) {
+        if (MP.hostConn) { try { MP.hostConn.send(msg); } catch (e) {} }
+      }
+      function mpLobbyMsg() {
+        return { t: 'lobby', code: MP.code, map: MP.map, mission: MP.mission,
+                 players: MP.players.map(function (p) {
+                   return { id: p.id, name: p.name, host: !!p.host, kills: p.kills || 0 };
+                 }) };
+      }
+      /* ---- remote teammate drone model + name tag ---- */
+      function mpBuildRemote(p, idx) {
+        var g = new THREE.Group();
+        var col = MP_COLORS[idx % 4];
+        var bodyM = new THREE.MeshStandardMaterial({ color: 0x22282c, roughness: 0.5, metalness: 0.4 });
+        var accM = new THREE.MeshStandardMaterial({ color: col, roughness: 0.4, emissive: col, emissiveIntensity: 0.55 });
+        var body = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.14, 0.42), bodyM); g.add(body);
+        var war = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 0.34, 8), accM);
+        war.rotation.x = Math.PI / 2; war.position.set(0, -0.05, -0.34); g.add(war);
+        var rotors = [];
+        [[-0.3, -0.3], [0.3, -0.3], [-0.3, 0.3], [0.3, 0.3]].forEach(function (a) {
+          var arm = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.04, 0.44), bodyM);
+          arm.position.set(a[0] * 0.55, 0.02, a[1] * 0.55);
+          arm.rotation.y = Math.atan2(a[0], a[1]); g.add(arm);
+          var disc = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.012, 14),
+            new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.4 }));
+          disc.position.set(a[0], 0.09, a[1]); g.add(disc); rotors.push(disc);
+          var tip = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 8), accM);
+          tip.position.set(a[0], 0.03, a[1]); g.add(tip);
+        });
+        /* name sprite */
+        var cv = document.createElement('canvas'); cv.width = 256; cv.height = 64;
+        var cx2 = cv.getContext('2d');
+        cx2.font = 'bold 34px sans-serif'; cx2.textAlign = 'center'; cx2.textBaseline = 'middle';
+        cx2.fillStyle = 'rgba(5,10,14,.55)';
+        var tw = Math.min(246, cx2.measureText(p.name).width + 26);
+        cx2.fillRect(128 - tw / 2, 8, tw, 48);
+        cx2.fillStyle = '#ffffff'; cx2.fillText(p.name, 128, 34);
+        var sp = new THREE.Sprite(new THREE.SpriteMaterial({
+          map: new THREE.CanvasTexture(cv), transparent: true, depthTest: false }));
+        sp.scale.set(3.4, 0.85, 1); sp.position.y = 1.15; g.add(sp);
+        g.visible = false;
+        scene.add(g);
+        return { group: g, rotors: rotors,
+                 tPos: new THREE.Vector3(0, -50, 0),
+                 tQuat: new THREE.Quaternion(), seen: false, dead: false };
+      }
+      function mpEnsureRemote(p) {
+        if (p.id === MP.selfId) return null;
+        if (!MP.remotes[p.id]) {
+          var idx = MP.players.indexOf(p);
+          MP.remotes[p.id] = mpBuildRemote(p, idx < 0 ? 0 : idx);
+        }
+        return MP.remotes[p.id];
+      }
+      function mpRemoveRemote(id) {
+        var r = MP.remotes[id];
+        if (r) { scene.remove(r.group); delete MP.remotes[id]; }
+      }
+      /* ---- field setup shared by host & guests ---- */
+      function mpPrepareField(map, mission, layout) {
+        MP.map = map; MP.mission = mission;
+        var prevMap = state.map;
+        run.mode = 'legacy'; state.coverUp = false;
+        state.mission = mission;
+        if (!worldGroup) { legacyEnvironment(); buildWorld(); state.map = map; spawnTargets(); }
+        else if (prevMap !== map) { setMap(map); }
+        else { state.map = map; spawnTargets(); }
+        if (layout) {
+          layout.forEach(function (L, i) {
+            var t = targets[i]; if (!t) return;
+            t.mesh.position.x = L.x; t.mesh.position.z = L.z;
+            t.mesh.rotation.y = L.h; t.heading = L.h;
+            t.pos.x = L.x; t.pos.z = L.z;
+            t.baseY = t.mesh.position.y;
+          });
+        }
+        MP.credited = {};
+        MP.players.forEach(function (p) { p.kills = 0; mpEnsureRemote(p); });
+        var cover = mpEl('coverScreen'); if (cover) cover.classList.add('hidden');
+        var lobby = mpEl('mpLobby'); if (lobby) lobby.classList.add('hidden');
+        MP.started = true;
+        enterField();
+        mpRenderHud();
+      }
+      function mpSpawnOffset() {
+        var idx = MP.players.findIndex(function (p) { return p.id === MP.selfId; });
+        return idx < 0 ? 0 : (idx - (MP.players.length - 1) / 2) * 3.2;
+      }
+      /* ---- message handling ---- */
+      function mpApplyDestroy(idx, byId, pos) {
+        if (MP.credited[idx]) return;
+        MP.credited[idx] = byId;
+        var p = mpPlayer(byId); if (p) p.kills = (p.kills || 0) + 1;
+        var t = targets[idx];
+        if (t && !t.destroyed) {
+          MP.applying = true;
+          var sc = state.score, ch = state.chain, lg = state.lastGain;
+          markDestroyed(t);
+          state.score = sc; state.chain = ch; state.lastGain = lg;
+          MP.applying = false;
+          if (byId !== MP.selfId && p)
+            flashFeed('隊友 ' + p.name + ' 摧毀 ' + t.label);
+        }
+        mpRenderHud(); updateScoreBadges();
+      }
+      function mpHandle(fromId, msg) {
+        if (!msg || !msg.t) return;
+        var p, r;
+        switch (msg.t) {
+          case 'hello': /* host only */
+            if (!MP.isHost) return;
+            if (MP.players.length >= 4) {
+              if (MP.conns[fromId]) { try { MP.conns[fromId].send({ t: 'full' }); } catch (e) {} }
+              return;
+            }
+            if (!mpPlayer(fromId))
+              MP.players.push({ id: fromId, name: String(msg.name || '飛行員').slice(0, 12), host: false, kills: 0 });
+            mpBroadcast(mpLobbyMsg()); mpRenderLobby();
+            mpStatus('玩家加入：' + msg.name);
+            break;
+          case 'lobby': /* guest */
+            MP.code = msg.code; MP.map = msg.map; MP.mission = msg.mission;
+            MP.players = msg.players;
+            mpRenderLobby();
+            break;
+          case 'full':
+            mpStatus('房間已滿（最多 4 人）。');
+            mpLeave(true);
+            break;
+          case 'start': /* guest */
+            MP.players = msg.players;
+            mpStatus('');
+            mpPrepareField(msg.map, msg.mission, msg.layout);
+            flashFeed('連線合作開始 — 房號 ' + MP.code);
+            break;
+          case 'pos': {
+            var pid = MP.isHost ? fromId : msg.id;
+            if (MP.isHost) mpBroadcast(Object.assign({}, msg, { id: fromId }), fromId);
+            p = mpPlayer(pid); if (!p) return;
+            r = mpEnsureRemote(p); if (!r) return;
+            r.tPos.set(msg.p[0], msg.p[1], msg.p[2]);
+            r.tQuat.set(msg.q[0], msg.q[1], msg.q[2], msg.q[3]);
+            if (!r.seen) { r.group.position.copy(r.tPos); r.group.quaternion.copy(r.tQuat); r.seen = true; }
+            r.dead = !!msg.dead;
+            r.group.visible = MP.started && !r.dead;
+            break;
+          }
+          case 'claim': /* host validates guest kill */
+            if (!MP.isHost) return;
+            if (MP.credited[msg.idx]) {
+              if (MP.conns[fromId]) { try { MP.conns[fromId].send(
+                { t: 'destroy', idx: msg.idx, by: MP.credited[msg.idx] }); } catch (e) {} }
+              return;
+            }
+            mpApplyDestroy(msg.idx, fromId, msg.pos);
+            mpBroadcast({ t: 'destroy', idx: msg.idx, by: fromId, pos: msg.pos });
+            break;
+          case 'destroy':
+            mpApplyDestroy(msg.idx, msg.by, msg.pos);
+            break;
+          case 'boom': case 'bomb': case 'respawn': {
+            var bid = MP.isHost ? fromId : msg.id;
+            if (MP.isHost) mpBroadcast(Object.assign({}, msg, { id: fromId }), fromId);
+            p = mpPlayer(bid); r = p ? mpEnsureRemote(p) : null;
+            if (msg.t === 'boom' && msg.pos)
+              spawnExplosion(new THREE.Vector3(msg.pos[0], msg.pos[1], msg.pos[2]), true, 'ground');
+            if (msg.t === 'bomb' && msg.pos)
+              spawnExplosion(new THREE.Vector3(msg.pos[0], msg.pos[1], msg.pos[2]), true, 'ground');
+            if (r && msg.t === 'boom') { r.dead = true; r.group.visible = false; }
+            if (r && msg.t === 'respawn') { r.dead = false; r.seen = false; }
+            break;
+          }
+          case 'tpos': /* guest: host patrol-target positions */
+            if (MP.isHost) return;
+            (msg.list || []).forEach(function (L) {
+              var t = targets[L[0]];
+              if (!t || t.destroyed) return;
+              var dx = L[1] - t.mesh.position.x, dz = L[2] - t.mesh.position.z;
+              if (Math.hypot(dx, dz) > 3) { t.mesh.position.x = L[1]; t.mesh.position.z = L[2]; }
+              else { t.mesh.position.x += dx * 0.5; t.mesh.position.z += dz * 0.5; }
+              t.heading = L[3]; t.mesh.rotation.y = L[3];
+              t.pos.x = t.mesh.position.x; t.pos.z = t.mesh.position.z;
+            });
+            break;
+          case 'leave': {
+            var lp = mpPlayer(msg.id);
+            MP.players = MP.players.filter(function (x) { return x.id !== msg.id; });
+            mpRemoveRemote(msg.id);
+            if (lp) flashFeed('隊友 ' + lp.name + ' 已離線');
+            mpRenderLobby(); mpRenderHud();
+            break;
+          }
+          case 'end':
+            flashFeed('房主已離線，房間結束 — 可繼續單人完成本局');
+            MP.active = false; MP.started = false; mpRenderHud();
+            break;
+        }
+      }
+      function mpWireConn(conn, isHostSide) {
+        conn.on('data', function (msg) { mpHandle(conn.peer, msg); });
+        conn.on('close', function () { mpConnClosed(conn.peer); });
+        conn.on('error', function () { mpConnClosed(conn.peer); });
+      }
+      function mpConnClosed(peerId) {
+        if (!MP.active) return;
+        if (MP.isHost) {
+          var p = mpPlayer(peerId);
+          delete MP.conns[peerId];
+          if (p) {
+            MP.players = MP.players.filter(function (x) { return x.id !== peerId; });
+            mpRemoveRemote(peerId);
+            mpBroadcast({ t: 'leave', id: peerId });
+            flashFeed('隊友 ' + p.name + ' 已離線');
+            mpRenderLobby(); mpRenderHud();
+          }
+        } else {
+          flashFeed('房主已離線，房間結束 — 可繼續單人完成本局');
+          mpStatus('房主已離線，房間結束。');
+          MP.active = false; MP.started = false; mpRenderHud();
+        }
+      }
+      /* ---- room create / join / leave ---- */
+      function mpMyName() {
+        var v = (mpEl('mpName').value || '').trim().slice(0, 12);
+        if (!v) v = '飛行員' + (10 + Math.random() * 90 | 0);
+        try { localStorage.setItem('lowpass-mp-name', v); } catch (e) {}
+        return v;
+      }
+      function mpShowRoom() {
+        mpEl('mpHome').classList.add('hidden');
+        mpEl('mpRoom').classList.remove('hidden');
+        mpRenderLobby();
+      }
+      function mpCreateRoom(retry) {
+        mpLoadPeerJS(function (err) {
+          if (err) { mpStatus('連線函式庫載入失敗：請檢查網路後重試。單機模式不受影響。'); return; }
+          MP.isHost = true; MP.code = mpGenCode();
+          MP.selfName = mpMyName();
+          mpStatus('建立房間中…');
+          var peer = new Peer('lowpass-coop-' + MP.code, { debug: 0 });
+          MP.peer = peer;
+          peer.on('open', function (id) {
+            MP.selfId = id; MP.active = true;
+            MP.players = [{ id: id, name: MP.selfName, host: true, kills: 0 }];
+            mpStatus('房間已建立，把房號給朋友加入。');
+            mpShowRoom();
+          });
+          peer.on('connection', function (conn) {
+            MP.conns[conn.peer] = conn;
+            mpWireConn(conn, true);
+          });
+          peer.on('error', function (e2) {
+            if (e2 && e2.type === 'unavailable-id' && (retry || 0) < 3) {
+              try { peer.destroy(); } catch (e3) {}
+              mpCreateRoom((retry || 0) + 1);
+              return;
+            }
+            mpPeerError(e2);
+          });
+          peer.on('disconnected', function () {
+            mpStatus('與信令伺服器斷線，嘗試重連…');
+            try { peer.reconnect(); } catch (e) {}
+          });
+        });
+      }
+      function mpJoinRoom() {
+        var code = (mpEl('mpCodeIn').value || '').trim().toUpperCase();
+        if (code.length !== 6) { mpStatus('請輸入 6 碼房號。'); return; }
+        mpLoadPeerJS(function (err) {
+          if (err) { mpStatus('連線函式庫載入失敗：請檢查網路後重試。單機模式不受影響。'); return; }
+          MP.isHost = false; MP.code = code; MP.selfName = mpMyName();
+          mpStatus('連線到房間 ' + code + ' 中…');
+          var peer = new Peer();
+          MP.peer = peer;
+          var opened = false;
+          var timer = setTimeout(function () {
+            if (!opened) mpStatus('連線逾時：請確認房號正確、房主在線，雙方網路可連外。');
+          }, 15000);
+          peer.on('open', function (id) {
+            MP.selfId = id;
+            var conn = peer.connect('lowpass-coop-' + code, { reliable: true });
+            MP.hostConn = conn;
+            mpWireConn(conn, false);
+            conn.on('open', function () {
+              opened = true; clearTimeout(timer);
+              MP.active = true;
+              MP.players = [{ id: id, name: MP.selfName, host: false, kills: 0 }];
+              mpSendToHost({ t: 'hello', name: MP.selfName });
+              mpStatus('已加入房間，等待房主開始…');
+              mpShowRoom();
+            });
+          });
+          peer.on('error', function (e2) { clearTimeout(timer); mpPeerError(e2); });
+          peer.on('disconnected', function () {
+            mpStatus('與信令伺服器斷線，嘗試重連…');
+            try { peer.reconnect(); } catch (e) {}
+          });
+        });
+      }
+      function mpLeave(silent) {
+        if (MP.isHost && MP.active) mpBroadcast({ t: 'end' });
+        else if (MP.active) mpSendToHost({ t: 'bye' });
+        Object.keys(MP.remotes).forEach(mpRemoveRemote);
+        if (MP.peer) { try { MP.peer.destroy(); } catch (e) {} }
+        MP.active = false; MP.started = false; MP.isHost = false;
+        MP.peer = null; MP.conns = {}; MP.hostConn = null;
+        MP.players = []; MP.credited = {};
+        mpRenderHud();
+        var lobby = mpEl('mpLobby'); if (lobby) lobby.classList.add('hidden');
+        var home = mpEl('mpHome'), room = mpEl('mpRoom');
+        if (home) home.classList.remove('hidden');
+        if (room) room.classList.add('hidden');
+        if (!silent) mpStatus('');
+      }
+      function mpStartGame() {
+        if (!MP.isHost || !MP.active) return;
+        MP.map = mpEl('mpMap').value; MP.mission = mpEl('mpMission').value;
+        /* Build the field first so the layout we broadcast is final. */
+        var prevMap = state.map;
+        run.mode = 'legacy'; state.coverUp = false; state.mission = MP.mission;
+        if (!worldGroup) { legacyEnvironment(); buildWorld(); state.map = MP.map; spawnTargets(); }
+        else if (prevMap !== MP.map) setMap(MP.map);
+        else { state.map = MP.map; spawnTargets(); }
+        var layout = targets.map(function (t) {
+          return { x: t.mesh.position.x, z: t.mesh.position.z, h: t.heading };
+        });
+        MP.credited = {};
+        MP.players.forEach(function (p) { p.kills = 0; mpEnsureRemote(p); });
+        mpBroadcast({ t: 'start', map: MP.map, mission: MP.mission,
+                      layout: layout, players: mpLobbyMsg().players });
+        var cover = mpEl('coverScreen'); if (cover) cover.classList.add('hidden');
+        var lobby = mpEl('mpLobby'); if (lobby) lobby.classList.add('hidden');
+        MP.started = true;
+        enterField();
+        mpRenderHud();
+        flashFeed('連線合作開始 — 房號 ' + MP.code);
+      }
+      /* ---- hooks from the single-player engine ---- */
+      function mpOnTargetDestroyed(t) {
+        if (!MP.active || !MP.started || MP.applying) return;
+        var idx = targets.indexOf(t);
+        if (idx < 0) return;
+        var pos = [t.pos.x, t.pos.y, t.pos.z];
+        if (MP.isHost) {
+          if (MP.credited[idx]) return;
+          MP.credited[idx] = MP.selfId;
+          var me = mpSelf(); if (me) me.kills = (me.kills || 0) + 1;
+          mpBroadcast({ t: 'destroy', idx: idx, by: MP.selfId, pos: pos });
+          mpRenderHud();
+        } else {
+          mpSendToHost({ t: 'claim', idx: idx, pos: pos });
+        }
+      }
+      function mpOnDetonation(killed) {
+        if (!MP.active || !MP.started) return;
+        var msg = { t: 'boom', pos: [drone.pos.x, drone.pos.y, drone.pos.z] };
+        if (MP.isHost) mpBroadcast(Object.assign({}, msg, { id: MP.selfId }));
+        else mpSendToHost(msg);
+      }
+      function mpOnBombDrop(pos, vel) { /* visual bomb synced on impact */ }
+      function mpOnBombBoom(pos) {
+        if (!MP.active || !MP.started) return;
+        var msg = { t: 'bomb', pos: [pos.x, pos.y, pos.z] };
+        if (MP.isHost) mpBroadcast(Object.assign({}, msg, { id: MP.selfId }));
+        else mpSendToHost(msg);
+      }
+      function mpOnRespawn() {
+        if (!MP.active || !MP.started) return;
+        drone.pos.x += mpSpawnOffset();
+        var msg = { t: 'respawn' };
+        if (MP.isHost) mpBroadcast(Object.assign({}, msg, { id: MP.selfId }));
+        else mpSendToHost(msg);
+      }
+      function mpTick(dt) {
+        if (!MP.active || !MP.started) return;
+        MP.sendT -= dt;
+        if (MP.sendT <= 0) {
+          MP.sendT = 1 / 12;
+          var msg = { t: 'pos',
+            p: [drone.pos.x, drone.pos.y, drone.pos.z],
+            q: [drone.quat.x, drone.quat.y, drone.quat.z, drone.quat.w],
+            dead: !!state.detonated };
+          if (MP.isHost) mpBroadcast(Object.assign({}, msg, { id: MP.selfId }));
+          else mpSendToHost(msg);
+          if (MP.isHost) {
+            MP.tposT -= 1 / 12;
+            if (MP.tposT <= 0) {
+              MP.tposT = 0.5;
+              var list = [];
+              targets.forEach(function (t, i) {
+                if (!t.destroyed && t.speed > 0)
+                  list.push([i, t.mesh.position.x, t.mesh.position.z, t.heading]);
+              });
+              if (list.length) mpBroadcast({ t: 'tpos', list: list });
+            }
+          }
+        }
+        var k = 1 - Math.exp(-dt * 10);
+        Object.keys(MP.remotes).forEach(function (id) {
+          var r = MP.remotes[id];
+          if (!r.seen || r.dead) return;
+          r.group.position.lerp(r.tPos, k);
+          r.group.quaternion.slerp(r.tQuat, k);
+          r.rotors.forEach(function (d, i) { d.rotation.y += dt * (i % 2 ? -55 : 55); });
+        });
+      }
+      /* ---- lobby wiring ---- */
+      (function mpInit() {
+        var nameEl = mpEl('mpName');
+        if (nameEl) {
+          try { nameEl.value = localStorage.getItem('lowpass-mp-name') || ''; } catch (e) {}
+          if (!nameEl.value) nameEl.value = '飛行員' + (10 + Math.random() * 90 | 0);
+        }
+        var coopBtn = mpEl('lpCoop');
+        if (coopBtn) coopBtn.addEventListener('click', function () {
+          mpEl('mpLobby').classList.remove('hidden');
+          mpStatus('');
+        });
+        mpEl('mpCreate').addEventListener('click', function () { mpCreateRoom(0); });
+        mpEl('mpJoin').addEventListener('click', mpJoinRoom);
+        mpEl('mpCodeIn').addEventListener('keydown', function (e) {
+          if (e.key === 'Enter') mpJoinRoom();
+        });
+        mpEl('mpCopy').addEventListener('click', function () {
+          var done = function () { mpStatus('房號已複製：' + MP.code); };
+          if (navigator.clipboard && navigator.clipboard.writeText)
+            navigator.clipboard.writeText(MP.code).then(done, function () {
+              mpStatus('房號：' + MP.code + '（請手動複製）');
+            });
+          else mpStatus('房號：' + MP.code + '（請手動複製）');
+        });
+        mpEl('mpStart').addEventListener('click', mpStartGame);
+        mpEl('mpLeave').addEventListener('click', function () { mpLeave(false); });
+        ['mpMap', 'mpMission'].forEach(function (id) {
+          mpEl(id).addEventListener('change', function () {
+            if (!MP.isHost) return;
+            MP.map = mpEl('mpMap').value; MP.mission = mpEl('mpMission').value;
+            mpBroadcast(mpLobbyMsg());
+          });
+        });
+        window.addEventListener('beforeunload', function () {
+          if (MP.active && MP.isHost) mpBroadcast({ t: 'end' });
+        });
+      })();
+      /* ================= END CO-OP MULTIPLAYER ================= */
       window.__sim = { state: state, targets: targets, drone: drone, camera: camera,
         markDestroyed: markDestroyed, spawnExplosion: spawnExplosion,
         triggerDetonation: triggerDetonation, enterField: enterField,
@@ -18322,7 +18930,7 @@ function reviewFrame(now,dt,raw){
         rebuildDroneWires: rebuildDroneWires, updatePayloadLabel: updatePayloadLabel,
         pickWireStyle: pickWireStyle, spawnReinforcements: spawnReinforcements,
         stats: stats, birds: birds, windVec: windVec, smolder: smolder,
-        cloudShadows: cloudShadows, updateWind: updateWind };
+        cloudShadows: cloudShadows, updateWind: updateWind, mp: MP };
       animate();
       }, 10);
     });
