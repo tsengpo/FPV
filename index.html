@@ -595,6 +595,22 @@ button{cursor:pointer}button:focus-visible{outline:2px solid white;outline-offse
  .wordmark{font-size:14dvh}.edition{display:none}#choices{margin-top:2.5dvh}
  .brand b{font-size:11px}#lpDemo span{width:32px;height:32px}
 }
+/* Cover gyro parallax: keyart is cover-cropped larger than the frame,
+   so scale it a little more and spend the margin on tilt parallax.
+   --px/--py (-1..1) are driven from JS; background moves most,
+   UI least, in the opposite direction for depth. */
+.keyart{transform:translate3d(calc(var(--px,0)*18px),calc(var(--py,0)*14px),0) scale(1.12);will-change:transform}
+.darken{transform:translate3d(calc(var(--px,0)*10px),calc(var(--py,0)*8px),0) scale(1.07)}
+#streaks{transform:translate3d(calc(var(--px,0)*6px),calc(var(--py,0)*5px),0) scale(1.04)}
+#coverScreen .topbar,#coverScreen .basebar{transform:translate3d(calc(var(--px,0)*3px),calc(var(--py,0)*2px),0)}
+.launchpad{transform:translate3d(calc(var(--px,0)*-4px),calc(-47% + var(--py,0)*-3px),0)}
+@media(max-aspect-ratio:1/1){.launchpad{transform:translate3d(calc(var(--px,0)*-4px),calc(var(--py,0)*-3px),0)}}
+@media(prefers-reduced-motion:reduce){.keyart,.darken,#streaks,#coverScreen .topbar,#coverScreen .basebar,.launchpad{transform:none!important}}
+/* Cover choices: title never wraps, subtitle shrinks/ellipsises */
+#coverScreen .choice{flex-wrap:nowrap;min-width:0}
+#coverScreen .choice strong{white-space:nowrap;flex:none}
+#coverScreen .choice small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+@media (max-width:540px){#coverScreen .choice strong{font-size:clamp(17px,5vw,21px)}#coverScreen .choice small{font-size:11px;letter-spacing:.04em}}
 #exhibit{position:fixed;inset:0;z-index:78;color:#f6f8f7;font:16px var(--cn);text-shadow:0 2px 5px #070a0c;pointer-events:none}
 #exStage{position:absolute;inset:0;touch-action:none;pointer-events:auto;cursor:grab;background:linear-gradient(#070e1675,transparent 20%,transparent 72%,#070b11b8)}
 #exStage:active{cursor:grabbing}
@@ -828,7 +844,7 @@ button{cursor:pointer}button:focus-visible{outline:2px solid white;outline-offse
   <div class="edition"><i></i>末端俯衝</div>
   <nav id="choices" aria-label="主選單">
     <button id="lpLegacy" class="choice prime"><svg><use href="#legacy"/></svg><strong>戰術任務</strong><small>TACTICAL</small></button>
-    <button id="lpCoop" class="choice"><svg><use href="#plane"/></svg><strong>連線合作</strong><small>CO-OP · 房號連線 2-4 人</small></button>
+    <button id="lpCoop" class="choice"><svg><use href="#plane"/></svg><strong>連線合作</strong><small>CO-OP · 2-4 人</small></button>
     <button id="lpStickBtn" class="choice"><svg><use href="#keys"/></svg><strong>搖桿選擇</strong><small id="homeStickVal">美國手 MODE 2</small></button>
     <button id="lpSettingsBtn" class="choice"><svg><use href="#sliders"/></svg><strong>影像與操控設定</strong><small>SETTINGS</small></button>
   </nav>
@@ -17307,6 +17323,97 @@ function menuFrame(t){
   g.strokeStyle='rgba(210,225,233,'+(.05+s*.19)+')';g.beginPath();g.moveTo(x,y);g.lineTo(x-2-s*2,y+8+s*19);g.stroke()
  }
 }
+/* Cover gyro parallax (main menu only). Background keyart is scaled
+   1.12 in CSS; --px/--py (-1..1) shift it up to 18px/14px while the
+   UI layer drifts 4px the other way. iOS permission is requested on
+   the first tap on the cover; denial/no sensor silently falls back
+   to mouse parallax (desktop) or a slow idle drift. */
+(function(){
+ var cover=$('coverScreen');if(!cover)return;
+ var mq=window.matchMedia?window.matchMedia('(prefers-reduced-motion: reduce)'):null;
+ if(REDUCED||(mq&&mq.matches))return;
+ var tx=0,ty=0,cx=0,cy=0,raf=0,running=false,source='drift';
+ var baseG=null,baseB=null,permAsked=false,lastT=0;
+ function clamp(v,a,b){return v<a?a:v>b?b:v}
+ function active(){
+  return !cover.classList.contains('hidden')&&!document.hidden&&!run.panel&&!(mq&&mq.matches);
+ }
+ function setVars(){
+  if(cover.style&&cover.style.setProperty){
+   cover.style.setProperty('--px',(-cx).toFixed(4));
+   cover.style.setProperty('--py',(-cy).toFixed(4));
+  }
+ }
+ function onOrient(e){
+  if(!e||e.gamma==null||e.beta==null)return;
+  source='gyro';
+  var land=innerWidth>innerHeight;
+  var g=land?e.beta:e.gamma,b=land?e.gamma:e.beta;
+  if(baseG===null){baseG=g;baseB=b}
+  /* neutral pose slowly re-centres so a held tilt eases back */
+  baseG+=(g-baseG)*0.0015;baseB+=(b-baseB)*0.0015;
+  tx=clamp((g-baseG)/22,-1,1);
+  ty=clamp((b-baseB)/18,-1,1);
+ }
+ function onMouse(e){
+  if(source==='gyro'||e.pointerType!=='mouse')return;
+  source='mouse';
+  tx=clamp(e.clientX/Math.max(1,innerWidth)*2-1,-1,1);
+  ty=clamp(e.clientY/Math.max(1,innerHeight)*2-1,-1,1);
+ }
+ function askPerm(){
+  if(permAsked)return;permAsked=true;
+  try{
+   if(typeof DeviceOrientationEvent!=='undefined'&&
+      typeof DeviceOrientationEvent.requestPermission==='function'){
+    var pr=DeviceOrientationEvent.requestPermission();
+    if(pr&&pr.catch)pr.catch(function(){});
+   }
+  }catch(err){}
+ }
+ function frame(t){
+  if(!active()){stop();return}
+  raf=requestAnimationFrame(frame);
+  var dt=Math.min(50,Math.max(1,t-lastT));lastT=t;
+  if(source==='drift'){
+   tx=Math.sin(t*0.00021)*0.55;
+   ty=Math.cos(t*0.00016)*0.4;
+  }
+  var k=1-Math.exp(-dt/140); /* ~140ms time constant, no jitter */
+  cx+=(tx-cx)*k;cy+=(ty-cy)*k;
+  setVars();
+ }
+ function start(){
+  if(running||!active())return;
+  running=true;lastT=performance.now();
+  window.addEventListener('deviceorientation',onOrient);
+  cover.addEventListener('pointermove',onMouse);
+  cover.addEventListener('pointerdown',askPerm);
+  raf=requestAnimationFrame(frame);
+ }
+ function stop(){
+  if(!running)return;
+  running=false;cancelAnimationFrame(raf);
+  window.removeEventListener('deviceorientation',onOrient);
+  cover.removeEventListener('pointermove',onMouse);
+  cover.removeEventListener('pointerdown',askPerm);
+  tx=ty=cx=cy=0;setVars();
+ }
+ function sync(){if(active())start();else stop()}
+ if(typeof MutationObserver!=='undefined'){
+  var mo=new MutationObserver(sync);
+  mo.observe(cover,{attributes:true,attributeFilter:['class','inert']});
+  var shade=$('lpShade');
+  if(shade)mo.observe(shade,{attributes:true,attributeFilter:['class']});
+ }
+ document.addEventListener('visibilitychange',sync);
+ window.__coverParallax={
+  clamp:clamp,onOrient:onOrient,onMouse:onMouse,askPerm:askPerm,
+  start:start,stop:stop,active:active,frame:frame,
+  state:function(){return{tx:tx,ty:ty,cx:cx,cy:cy,source:source,running:running,permAsked:permAsked}}
+ };
+ start();
+})();
 function setupLowpass(){
  refreshOptions();resizeFilm(true);
  renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();focusLost();errBox.textContent='正在切換至相容模式…';errBox.style.display='block';changeRenderer(true)});
