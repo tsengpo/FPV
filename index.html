@@ -605,6 +605,10 @@ button{cursor:pointer}button:focus-visible{outline:2px solid white;outline-offse
 #coverScreen .topbar,#coverScreen .basebar{transform:translate3d(calc(var(--px,0)*3px),calc(var(--py,0)*2px),0)}
 .launchpad{transform:translate3d(calc(var(--px,0)*-4px),calc(-47% + var(--py,0)*-3px),0)}
 @media(max-aspect-ratio:1/1){.launchpad{transform:translate3d(calc(var(--px,0)*-4px),calc(var(--py,0)*-3px),0)}}
+#coverScreen{touch-action:none;overscroll-behavior:none;-webkit-user-select:none;user-select:none;cursor:grab}
+#coverScreen.dragging{cursor:grabbing}
+#coverScreen .launchpad{touch-action:pan-y}
+#coverScreen button{cursor:pointer}
 @media(prefers-reduced-motion:reduce){.keyart,.darken,#streaks,#coverScreen .topbar,#coverScreen .basebar,.launchpad{transform:none!important}}
 /* Cover choices: title never wraps, subtitle shrinks/ellipsises */
 #coverScreen .choice{flex-wrap:nowrap;min-width:0}
@@ -17323,17 +17327,22 @@ function menuFrame(t){
   g.strokeStyle='rgba(210,225,233,'+(.05+s*.19)+')';g.beginPath();g.moveTo(x,y);g.lineTo(x-2-s*2,y+8+s*19);g.stroke()
  }
 }
-/* Cover gyro parallax (main menu only). Background keyart is scaled
-   1.12 in CSS; --px/--py (-1..1) shift it up to 18px/14px while the
-   UI layer drifts 4px the other way. iOS permission is requested on
-   the first tap on the cover; denial/no sensor silently falls back
-   to mouse parallax (desktop) or a slow idle drift. */
+/* Cover parallax (main menu only). Background keyart is scaled 1.12
+   in CSS; --px/--py (-1..1) shift it up to 18px/14px while the UI
+   layer drifts 4px the other way. Primary input is dragging on any
+   non-button area of the cover (touch or mouse): the scene follows
+   the finger and springs back with inertia on release. Gyro data is
+   used only if it arrives on its own (no iOS permission prompt);
+   otherwise desktop hover / a slow idle drift fills in. */
 (function(){
  var cover=$('coverScreen');if(!cover)return;
  var mq=window.matchMedia?window.matchMedia('(prefers-reduced-motion: reduce)'):null;
  if(REDUCED||(mq&&mq.matches))return;
  var tx=0,ty=0,cx=0,cy=0,raf=0,running=false,source='drift';
- var baseG=null,baseB=null,permAsked=false,lastT=0;
+ var baseG=null,baseB=null,lastT=0,gyroSeen=false,mouseSeen=false;
+ /* drag state: 140px horizontal / 110px vertical drag = full tilt */
+ var drag=null,returning=false,vx=0,vy=0,suppressClickUntil=0;
+ var DRAG_X=140,DRAG_Y=110,DRAG_MIN=6;
  function clamp(v,a,b){return v<a?a:v>b?b:v}
  function active(){
   return !cover.classList.contains('hidden')&&!document.hidden&&!run.panel&&!(mq&&mq.matches);
@@ -17346,40 +17355,92 @@ function menuFrame(t){
  }
  function onOrient(e){
   if(!e||e.gamma==null||e.beta==null)return;
-  source='gyro';
+  gyroSeen=true;
   var land=innerWidth>innerHeight;
   var g=land?e.beta:e.gamma,b=land?e.gamma:e.beta;
   if(baseG===null){baseG=g;baseB=b}
-  /* neutral pose slowly re-centres so a held tilt eases back */
   baseG+=(g-baseG)*0.0015;baseB+=(b-baseB)*0.0015;
+  if(drag||returning)return; /* finger wins; gyro resumes after return */
+  source='gyro';
   tx=clamp((g-baseG)/22,-1,1);
   ty=clamp((b-baseB)/18,-1,1);
  }
  function onMouse(e){
-  if(source==='gyro'||e.pointerType!=='mouse')return;
-  source='mouse';
+  if(drag||returning||source==='gyro'||e.pointerType!=='mouse'||e.buttons)return;
+  source='mouse';mouseSeen=true;
   tx=clamp(e.clientX/Math.max(1,innerWidth)*2-1,-1,1);
   ty=clamp(e.clientY/Math.max(1,innerHeight)*2-1,-1,1);
  }
- function askPerm(){
-  if(permAsked)return;permAsked=true;
-  try{
-   if(typeof DeviceOrientationEvent!=='undefined'&&
-      typeof DeviceOrientationEvent.requestPermission==='function'){
-    var pr=DeviceOrientationEvent.requestPermission();
-    if(pr&&pr.catch)pr.catch(function(){});
-   }
-  }catch(err){}
+ function isInteractive(e){
+  var t=e&&e.target;
+  return !!(t&&t.closest&&t.closest('button,a,input,select,textarea,[role="button"]'));
+ }
+ function onPointerDown(e){
+  if(drag||isInteractive(e))return;
+  if(e.pointerType==='mouse'&&e.button!==0)return;
+  drag={id:e.pointerId,x0:e.clientX,y0:e.clientY,tx0:tx,ty0:ty,
+        moved:false,lastTx:tx,lastTy:ty,lastT:performance.now()};
+  returning=false;vx=vy=0;source='drag';
+  try{if(cover.setPointerCapture)cover.setPointerCapture(e.pointerId)}catch(err){}
+ }
+ function onPointerMove(e){
+  if(!drag||e.pointerId!==drag.id)return;
+  var dx=e.clientX-drag.x0,dy=e.clientY-drag.y0;
+  var dist=Math.hypot(dx,dy);
+  if(!drag.moved&&dist<DRAG_MIN)return;
+  drag.moved=true;
+  if(cover.classList)cover.classList.add('dragging');
+  var f=dist>0?(dist-DRAG_MIN)/dist:0;
+  /* background follows the finger: --px=-cx, so tx moves opposite dx */
+  var ntx=clamp(drag.tx0-dx*f/DRAG_X,-1,1);
+  var nty=clamp(drag.ty0-dy*f/DRAG_Y,-1,1);
+  var now=performance.now(),dt=Math.max(1,now-drag.lastT)/1000;
+  vx=vx*0.55+((ntx-drag.lastTx)/dt)*0.45;
+  vy=vy*0.55+((nty-drag.lastTy)/dt)*0.45;
+  vx=clamp(vx,-2.5,2.5);vy=clamp(vy,-2.5,2.5);
+  drag.lastTx=ntx;drag.lastTy=nty;drag.lastT=now;
+  tx=ntx;ty=nty;
+  if(e.preventDefault)e.preventDefault();
+ }
+ function endDrag(e){
+  if(!drag||e.pointerId!==drag.id)return;
+  var wasMoved=drag.moved;
+  drag=null;
+  if(cover.classList)cover.classList.remove('dragging');
+  if(wasMoved){
+   suppressClickUntil=performance.now()+350;
+   returning=true;source='return';
+  }else{
+   source=gyroSeen?'gyro':(mouseSeen?'mouse':'drift');
+  }
+ }
+ function onClickCapture(e){
+  if(performance.now()<suppressClickUntil&&isInteractive(e)){
+   e.preventDefault();e.stopPropagation();
+  }
  }
  function frame(t){
   if(!active()){stop();return}
   raf=requestAnimationFrame(frame);
   var dt=Math.min(50,Math.max(1,t-lastT));lastT=t;
-  if(source==='drift'){
+  if(returning){
+   /* spring back to neutral with release velocity as inertia:
+      omega^2=18, damping 6 -> settles in roughly a second */
+   var s=dt/1000;
+   vx+=(-tx*18-vx*6)*s;vy+=(-ty*18-vy*6)*s;
+   tx+=vx*s;ty+=vy*s;
+   if(tx>1){tx=1;vx=Math.min(vx,0)}if(tx<-1){tx=-1;vx=Math.max(vx,0)}
+   if(ty>1){ty=1;vy=Math.min(vy,0)}if(ty<-1){ty=-1;vy=Math.max(vy,0)}
+   if(Math.abs(tx)<0.002&&Math.abs(ty)<0.002&&Math.abs(vx)<0.02&&Math.abs(vy)<0.02){
+    tx=ty=vx=vy=0;returning=false;
+    source=gyroSeen?'gyro':(mouseSeen?'mouse':'drift');
+   }
+  }else if(source==='drift'&&!drag){
    tx=Math.sin(t*0.00021)*0.55;
    ty=Math.cos(t*0.00016)*0.4;
   }
-  var k=1-Math.exp(-dt/140); /* ~140ms time constant, no jitter */
+  /* finger tracking is tighter than gyro/drift smoothing */
+  var k=1-Math.exp(-dt/(drag?45:returning?90:140));
   cx+=(tx-cx)*k;cy+=(ty-cy)*k;
   setVars();
  }
@@ -17388,7 +17449,11 @@ function menuFrame(t){
   running=true;lastT=performance.now();
   window.addEventListener('deviceorientation',onOrient);
   cover.addEventListener('pointermove',onMouse);
-  cover.addEventListener('pointerdown',askPerm);
+  cover.addEventListener('pointerdown',onPointerDown);
+  cover.addEventListener('pointermove',onPointerMove);
+  cover.addEventListener('pointerup',endDrag);
+  cover.addEventListener('pointercancel',endDrag);
+  cover.addEventListener('click',onClickCapture,true);
   raf=requestAnimationFrame(frame);
  }
  function stop(){
@@ -17396,7 +17461,13 @@ function menuFrame(t){
   running=false;cancelAnimationFrame(raf);
   window.removeEventListener('deviceorientation',onOrient);
   cover.removeEventListener('pointermove',onMouse);
-  cover.removeEventListener('pointerdown',askPerm);
+  cover.removeEventListener('pointerdown',onPointerDown);
+  cover.removeEventListener('pointermove',onPointerMove);
+  cover.removeEventListener('pointerup',endDrag);
+  cover.removeEventListener('pointercancel',endDrag);
+  cover.removeEventListener('click',onClickCapture,true);
+  drag=null;returning=false;vx=vy=0;
+  if(cover.classList)cover.classList.remove('dragging');
   tx=ty=cx=cy=0;setVars();
  }
  function sync(){if(active())start();else stop()}
@@ -17408,9 +17479,11 @@ function menuFrame(t){
  }
  document.addEventListener('visibilitychange',sync);
  window.__coverParallax={
-  clamp:clamp,onOrient:onOrient,onMouse:onMouse,askPerm:askPerm,
+  clamp:clamp,onOrient:onOrient,onMouse:onMouse,
+  onPointerDown:onPointerDown,onPointerMove:onPointerMove,endDrag:endDrag,
   start:start,stop:stop,active:active,frame:frame,
-  state:function(){return{tx:tx,ty:ty,cx:cx,cy:cy,source:source,running:running,permAsked:permAsked}}
+  state:function(){return{tx:tx,ty:ty,cx:cx,cy:cy,source:source,running:running,
+   dragging:!!drag,dragMoved:!!(drag&&drag.moved),returning:returning,vx:vx,vy:vy}}
  };
  start();
 })();
