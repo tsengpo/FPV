@@ -1064,13 +1064,13 @@ button{cursor:pointer}button:focus-visible{outline:2px solid white;outline-offse
         <div id="mpHome">
           <button id="mpCreate" type="button" class="btn-launch" style="width:100%;margin:14px 0 10px">建立房間（我是房主）</button>
           <div class="sect-label">或輸入朋友的房號加入</div>
-          <div style="display:flex;gap:8px">
-            <input id="mpCodeIn" maxlength="6" autocomplete="off" autocapitalize="characters" placeholder="6 碼房號" style="flex:1;box-sizing:border-box;padding:12px;font-size:20px;letter-spacing:4px;text-transform:uppercase;border-radius:8px;border:1px solid #ffffff33;background:#0d151acc;color:#fff">
-            <button id="mpJoin" type="button" class="btn-launch" style="flex:0 0 auto">加入</button>
+          <div style="display:flex;flex-direction:column;gap:10px">
+            <input id="mpCodeIn" maxlength="6" autocomplete="off" autocapitalize="characters" placeholder="6 碼房號" style="width:100%;box-sizing:border-box;padding:14px 12px;font-size:22px;text-align:center;letter-spacing:6px;text-transform:uppercase;border-radius:8px;border:1px solid #ffffff33;background:#0d151acc;color:#fff">
+            <button id="mpJoin" type="button" class="btn-launch" style="width:100%">加入房間</button>
           </div>
         </div>
         <div id="mpRoom" class="hidden">
-          <div style="display:flex;align-items:center;gap:10px;margin:12px 0">
+          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:12px 0">
             <div style="font-size:15px;opacity:.85">房號</div>
             <div id="mpCode" style="font-size:34px;font-weight:900;letter-spacing:6px"></div>
             <button id="mpCopy" type="button" class="btn-ghost">複製房號</button>
@@ -6794,6 +6794,7 @@ function portableDisplay(){
          village) lives in worldGroup and is rebuilt on a map switch. */
       var RIVER_Z = -150;
       var worldGroup = null;
+      var builtMap = null;   // map id worldGroup was actually built for
       function sstep(a, b, v) {
         var t = THREE.MathUtils.clamp((v - a) / (b - a), 0, 1);
         return t * t * (3 - 2 * t);
@@ -10271,6 +10272,7 @@ function portableDisplay(){
         beaconMats.length = 0;
         beginRegion();worldGroup = new THREE.Group();
         scene.add(worldGroup);
+        builtMap = state.map;
         buildTerrain();
         if (state.map === 'AIRBASE') {
           buildAirbase();
@@ -10300,7 +10302,7 @@ function portableDisplay(){
         hemi.intensity = mp.hemiI*1.46;
       }
       function setMap(mapId) {
-        if (!MAPS[mapId] || state.map === mapId && worldGroup) {
+        if (!MAPS[mapId] || state.map === mapId && worldGroup && builtMap === mapId) {
           if (MAPS[mapId]) state.map = mapId;
           return;
         }
@@ -18621,8 +18623,8 @@ function reviewFrame(now,dt,raw){
         var prevMap = state.map;
         run.mode = 'legacy'; state.coverUp = false;
         state.mission = MP.mission;
-        if (!worldGroup) { legacyEnvironment(); buildWorld(); state.map = map; spawnTargets(); }
-        else if (prevMap !== map) { setMap(map); }
+        if (!worldGroup) { legacyEnvironment(); state.map = map; buildWorld(); spawnTargets(); }
+        else if (prevMap !== map || builtMap !== map) { setMap(map); }
         else { state.map = map; spawnTargets(); }
         if (layout) {
           layout.forEach(function (L, i) {
@@ -18903,8 +18905,8 @@ function reviewFrame(now,dt,raw){
         /* Build the field first so the layout we broadcast is final. */
         var prevMap = state.map;
         run.mode = 'legacy'; state.coverUp = false; state.mission = MP.mission;
-        if (!worldGroup) { legacyEnvironment(); buildWorld(); state.map = MP.map; spawnTargets(); }
-        else if (prevMap !== MP.map) setMap(MP.map);
+        if (!worldGroup) { legacyEnvironment(); state.map = MP.map; buildWorld(); spawnTargets(); }
+        else if (prevMap !== MP.map || builtMap !== MP.map) setMap(MP.map);
         else { state.map = MP.map; spawnTargets(); }
         var layout = targets.map(function (t) {
           return { x: t.mesh.position.x, z: t.mesh.position.z, h: t.heading };
