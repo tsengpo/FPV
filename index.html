@@ -18907,7 +18907,7 @@ function reviewFrame(now,dt,raw){
         var remote = { group: g, rotors: rotors, warhead: war, bombRack: bombRack,
                  tagCanvas: cv, tagCtx: cx2, tagTex: tagTex, mission: '',
                  tPos: new THREE.Vector3(0, -50, 0),
-                 tQuat: new THREE.Quaternion(), seen: false, dead: false };
+                 tQuat: new THREE.Quaternion(), seen: false, dead: false, lastPosAt: 0 };
         mpRefreshRemote(p, remote);
         return remote;
       }
@@ -19128,6 +19128,7 @@ function reviewFrame(now,dt,raw){
             r = mpEnsureRemote(p); if (!r) return;
             r.tPos.set(msg.p[0], msg.p[1], msg.p[2]);
             r.tQuat.set(msg.q[0], msg.q[1], msg.q[2], msg.q[3]);
+            r.lastPosAt = Date.now();
             if (!r.seen) { r.group.position.copy(r.tPos); r.group.quaternion.copy(r.tQuat); r.seen = true; }
             if (msg.mission && mpNormMission(msg.mission) !== mpNormMission(p.mission))
               mpSetPlayerMission(p, msg.mission);
@@ -19182,6 +19183,9 @@ function reviewFrame(now,dt,raw){
               t.pos.y = t.mesh.position.y + 1.1;
             });
             break;
+          case 'bye': /* host: guest left cleanly */
+            if (MP.isHost) mpConnClosed(fromId);
+            break;
           case 'leave': {
             var lp = mpPlayer(msg.id);
             MP.players = MP.players.filter(function (x) { return x.id !== msg.id; });
@@ -19191,8 +19195,7 @@ function reviewFrame(now,dt,raw){
             break;
           }
           case 'end':
-            flashFeed('房主已離線，房間結束 — 可繼續單人完成本局');
-            MP.active = false; MP.started = false; mpRenderHud();
+            mpHostOffline();
             break;
         }
       }
@@ -19206,18 +19209,23 @@ function reviewFrame(now,dt,raw){
         if (MP.isHost) {
           var p = mpPlayer(peerId);
           delete MP.conns[peerId];
-          if (p) {
-            MP.players = MP.players.filter(function (x) { return x.id !== peerId; });
-            mpRemoveRemote(peerId);
-            mpBroadcast({ t: 'leave', id: peerId });
-            flashFeed('隊友 ' + p.name + ' 已離線');
-            mpRenderLobby(); mpRenderHud();
-          }
+          if (!p) return;
+          MP.players = MP.players.filter(function (x) { return x.id !== peerId; });
+          mpRemoveRemote(peerId);
+          mpBroadcast({ t: 'leave', id: peerId });
+          flashFeed('隊友 ' + p.name + ' 已離線');
+          mpRenderLobby(); mpRenderHud();
         } else {
-          flashFeed('房主已離線，房間結束 — 可繼續單人完成本局');
-          mpStatus('房主已離線，房間結束。');
-          MP.active = false; MP.started = false; mpRenderHud();
+          mpHostOffline();
         }
+      }
+      function mpHostOffline() {
+        if (!MP.active) return;
+        flashFeed('房主已離線，房間結束 — 可繼續單人完成本局');
+        mpStatus('房主已離線，房間結束。');
+        MP.active = false; MP.started = false; MP.ready = false;
+        MP.conns = {}; MP.hostConn = null;
+        mpRenderHud();
       }
       /* ---- room create / join / leave ---- */
       function mpMyName() {
@@ -19402,7 +19410,9 @@ function reviewFrame(now,dt,raw){
         var k = 1 - Math.exp(-dt * 10);
         Object.keys(MP.remotes).forEach(function (id) {
           var r = MP.remotes[id];
+          if (r.lastPosAt && Date.now() - r.lastPosAt > 2500) { r.group.visible = false; return; }
           if (!r.seen || r.dead) return;
+          r.group.visible = true;
           r.group.position.lerp(r.tPos, k);
           r.group.quaternion.slerp(r.tQuat, k);
           r.rotors.forEach(function (d, i) { d.rotation.y += dt * (i % 2 ? -55 : 55); });
