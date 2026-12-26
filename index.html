@@ -12257,6 +12257,124 @@ function buildWorld() {
       var explosionLight = new THREE.PointLight(0xffb35c, 0, 120, 1.7);
       scene.add(explosionLight);
       var boomLightT = 9, boomLightPeak = 0, lightPulse = 0;
+/* Vision plume: shader fire/smoke/dust billboards (transplanted) */
+      var vLimit = matchMedia('(pointer:coarse)').matches ? 144 : 208, vClouds = [], vPuff = new THREE.Object3D(), vBurns = [];
+      // Tileable fractal density, baked once. Two scrolling scales erode the moving lobes.
+const vFireField=new Uint8Array(128*128);
+for(let n=4;n<=64;n*=2){
+ const grid=Float32Array.from({length:n*n},()=>Math.random()*105*Math.pow(4/n,.68));
+ const sample=(x,y)=>grid[(x%n)+n*(y%n)],smooth=t=>t*t*(3-2*t);
+ for(let i=0;i<vFireField.length;i++){
+  const u=(i%128)*n/128,v=(i>>7)*n/128,x=u|0,y=v|0,a=smooth(u-x),b=smooth(v-y);
+  vFireField[i]+=(1-b)*((1-a)*sample(x,y)+a*sample(x+1,y))+b*((1-a)*sample(x,y+1)+a*sample(x+1,y+1))
+ }
+}
+const vNoiseMap=new THREE.DataTexture(vFireField,128,128,THREE.RedFormat);
+vNoiseMap.wrapS=vNoiseMap.wrapT=THREE.RepeatWrapping;vNoiseMap.minFilter=vNoiseMap.magFilter=THREE.LinearFilter;vNoiseMap.needsUpdate=true;
+const vPlume=new THREE.InstancedMesh(new THREE.PlaneGeometry(),new THREE.ShaderMaterial({
+ transparent:true,depthWrite:false,uniforms:{density:{value:vNoiseMap}},
+ vertexShader:`attribute vec4 phase;varying vec4 f;varying vec2 st;
+ void main(){f=phase;st=uv-.5;gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);}`,
+ fragmentShader:`uniform sampler2D density;varying vec4 f;varying vec2 st;
+ void main(){
+ float d=dot(st,st)*4.;
+ if(d>1.)discard;
+ float a=f.x;
+ if(f.y>5.5){gl_FragColor=vec4(vec3(1.,.66,.29),f.w*exp(-6.*d)*(1.-d));return;}
+ vec2 q=st*.78+vec2(f.z,-a*.46);
+ float n=texture2D(density,q).r;
+ n=.67*n+.33*texture2D(density,q*3.2+vec2(a*.6,n)).r;
+ float body=1.-d+(n-.46)*1.85;
+ float alpha=smoothstep(.07,.64,body)*(1.-smoothstep(.64,1.,d))*f.w;
+ vec3 c=vec3(.019,.018,.022)*(.4+1.5*n+st.y);
+ if(f.y<.5){
+ float h=1.-a+.77*(n-.46)-.24*d;
+ c=mix(c,vec3(.41,.019,.003),smoothstep(.06,.33,h));
+ c=mix(c,vec3(3.2,.39,.008),smoothstep(.32,.64,h));
+ c=mix(c,vec3(5.,3.6,1.44),smoothstep(.63,.94,h));
+ }else if(f.y<1.5)c=vec3(.42,.32,.21)*(.46+n);
+ else if(f.y<2.5)c*=2.7;
+ else if(f.y<3.5)c*=.55;
+ else c=vec3(.63,.77,.89)*(.55+n);
+ gl_FragColor=vec4(c,alpha);
+ }`
+}),vLimit);
+const vPhaseData=new THREE.InstancedBufferAttribute(new Float32Array(vLimit*4),4);
+vPlume.geometry.setAttribute('phase',vPhaseData);
+vPlume.count=0;vPlume.frustumCulled=false;scene.add(vPlume);
+const vKinds={fire:0,dust:1,smoke:2,oil:3,steam:4,water:5,halo:6};
+function vEmit(type,pos,u,r,life,primary=false){
+ if(!primary&&vClouds.length>=vLimit-28)return;
+ if(vClouds.length>=vLimit){
+  const i=vClouds.findIndex(q=>!q.primary||q.age>.65*q.life);
+  if(i<0)return;vClouds.splice(i,1)
+ }
+ vClouds.push({k:vKinds[type],pos:pos.clone(),u,r,life,age:0,seed:Math.random()*6.28,primary})
+}
+function vDrawPlume(dt){
+ for(let i=vClouds.length-1;i>=0;i--){
+  const q=vClouds[i],age=q.age+=dt,k=q.k;
+  if(age>=q.life){vClouds.splice(i,1);continue}
+  if(k===0&&q.primary){
+   const a=age/q.life;
+   q.pos.addScaledVector(q.u,Math.exp(-5*a)*Math.expm1(5*dt/q.life));
+   q.pos.y+=dt*q.r*(.22+.55*a)/q.life
+  }else if(k===1){
+   q.pos.addScaledVector(q.u,Math.exp(-2.6*age)*Math.expm1(2.6*dt));
+   q.pos.y=terrainH(q.pos.x,q.pos.z)+.22+age*.92
+  }else{
+   q.pos.addScaledVector(q.u,dt);
+   if(k===5)q.u.y-=18*dt;
+   if(k===2||k===3)q.pos.x+=dt*1.2*Math.sin(age*2+q.seed)
+  }
+  q.depth=q.pos.distanceToSquared(camera.position)
+ }
+ vClouds.sort((a,b)=>b.depth-a.depth);
+ let n=0;
+ for(const {k,pos,r,age,life,seed,primary,depth} of vClouds){
+  const a=age/life,hot=k===0,gas=k===2||k===3;
+  const w=r*(hot&&primary?.24+.8*(1-Math.exp(-7*a)):k===6?1:.48+1.32*Math.sqrt(a));
+  const opacity=Math.min(1,(1-a)*(hot?5:2.5),Math.sqrt(depth)/(.38*w))*(k===1?.63:gas?.84:k===6?.52:1);
+  vPuff.position.copy(pos);vPuff.quaternion.copy(camera.quaternion);
+  vPuff.rotateZ(seed+Math.sin(seed)*(gas?age*.6:a*1.65));
+  vPuff.scale.set(w,w,1);vPuff.updateMatrix();vPlume.setMatrixAt(n,vPuff.matrix);
+  vPhaseData.setXYZW(n++,a,k,seed,opacity)
+ }
+ vPlume.count=n;vPlume.instanceMatrix.needsUpdate=vPhaseData.needsUpdate=true
+}
+
+      function vBlast(pos, big, kind) {
+        var R = big ? (kind === 'JET' ? 9 : kind === 'HOUSE' ? 6 : 7.5) : 4.5;
+        var life = big ? 0.92 : 0.6, i, a;
+        for (i = 0; i < 17; i++) {
+          a = i * 2.4;
+          var d = i % 3 === 0 ? 0.18 : 0.5;
+          vEmit('fire', pos, new THREE.Vector3(Math.cos(a) * d, i % 3 === 0 ? 0.54 : Math.random() * 0.3, Math.sin(a) * d).multiplyScalar(R),
+            R * (i % 3 === 0 ? 1.48 : 1.04), life * (i === 0 ? 1 : 0.76 + Math.random() * 0.24), true);
+        }
+        vEmit('halo', pos, new THREE.Vector3(0, 2, 0), R * 5, 0.36, true);
+        var dust = R * 3.4, gy = terrainH(pos.x, pos.z) + 0.24;
+        for (i = 0; i < 22; i++) {
+          a = i * 6.283 / 22 + (Math.random() - 0.5) * 0.12;
+          vEmit('dust', new THREE.Vector3(pos.x, gy, pos.z),
+            new THREE.Vector3(Math.cos(a) * dust, 0, Math.sin(a) * dust), dust * 0.31, 2.25, true);
+        }
+      }
+      function vBurnTick(dt) {
+        for (var i = vBurns.length - 1; i >= 0; i--) {
+          var s = vBurns[i]; s.age += dt;
+          if (s.age >= s.dur) { vBurns.splice(i, 1); continue; }
+          if (s.age < s.next) continue;
+          s.next = s.age + 0.28;
+          var fade = Math.min(1, (s.dur - s.age) / 6), r = s.r;
+          var o = new THREE.Vector3(s.x + (Math.random() - 0.5) * 0.46 * r, s.y, s.z + (Math.random() - 0.5) * 0.46 * r);
+          if (s.age > 1.3) vEmit('fire', o, new THREE.Vector3((Math.random() - 0.5) * 2, 3 + r * 0.22, (Math.random() - 0.5) * 2), r * 0.62 * fade, 1.18);
+          vEmit(r > 12 ? 'oil' : 'smoke', o.clone().add(new THREE.Vector3(0, r * 0.35, 0)),
+            new THREE.Vector3(1.55 + (Math.random() - 0.5) * 1.2, 4 + r * 0.25, (Math.random() - 0.5) * 1.6),
+            (5 + r * 0.68) * fade, Math.min(8, s.dur - s.age));
+        }
+      }
+
       var fireLights = [];
       for (var fli = 0; fli < 3; fli++) {
         var fl2 = new THREE.PointLight(0xff7a26, 0, 48, 1.8);
@@ -12448,6 +12566,7 @@ function buildWorld() {
         fires.push({ x: x, y: y, z: z, r: r, power: power, age: 0, dur: dur,
           acc: 0, smokeAcc: 0, emberAcc: 0, seed: Math.random() * 10,
           inten: 0, dark: darkSmoke !== false });
+        try { vBurns.push({ x: x, y: y, z: z, r: Math.max(3, r * 2.2), age: 0, dur: Math.min(dur, 38), next: 0 }); if (vBurns.length > 6) vBurns.shift(); } catch (e) {}
       }
       function scheduleCookoffs(x, y, z, count, jetChance, jetY) {
         for (var i = 0; i < count; i++) {
@@ -12522,7 +12641,7 @@ function buildWorld() {
       function spawnExplosion(pos, big, kind) {
         kind = kind || 'ground';
         var S = big ? 1 : 0.55;
-        playExplosion(big);
+        playExplosion(big); try { vBlast(pos, big, kind); } catch (e) {}
         var groundY = terrainH(pos.x, pos.z);
         var aboveGround = pos.y - groundY;
         var dirtAmt = kind === 'HOUSE' ? 0.45 : kind === 'INF' ? 1.3
@@ -13468,6 +13587,7 @@ function buildWorld() {
         updateParticles(smokeSys, dt);
         updateParticles(flameSys, dt);
         updateParticles(sparkSys, dt);
+        try { vBurnTick(dt); vDrawPlume(dt); } catch (e) {}
 
         /* Blast light: hard spike, then a secondary hump as the
            fireball rolls up, plus cook-off pulses */
